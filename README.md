@@ -21,11 +21,11 @@ Python Workers run in Pyodide/WebAssembly. D1 methods are asynchronous and the a
 - A Telegram bot and a private channel where the bot has administrator rights.
 - A GitHub repository for CI and manual deployment.
 
-No paid service is required. Cloudflare and Telegram quotas still apply; see [Free-plan limits](#free-plan-limits).
+No paid service is required. Cloudflare and Telegram quotas still apply.
 
 ## Telegram setup
 
-1. Create a bot with [@BotFather](https://t.me/BotFather). Keep its token private.
+1. Create a Telegram bot. Keep its token private.
 2. Add the bot as an administrator of the private broadcast channel. It needs permission to edit channel messages for `/attach`; channel post updates can be enabled if you later add automatic association.
 3. Find the channel ID and the owner’s numeric Telegram user ID using a trusted Telegram ID utility or the bot’s controlled update logs. Do not put either value in browser code.
 4. Record the bot username and configure a Mini App short name with BotFather. After the Worker’s first deployment, set its URL to `https://<worker-name>.<workers-subdomain>.workers.dev/app`. The app short name is used to make channel Comment buttons open the right Mini App with an opaque `startapp` value.
@@ -42,23 +42,6 @@ uv run pywrangler d1 create telegram-comments
 ```
 
 Replace the placeholder database ID and the channel/admin/bot username placeholders in `wrangler.jsonc` with the values collected during Telegram setup. These non-secret bindings are only visible to Worker code; they are never included in Mini App responses.
-
-For local work, copy the placeholder file and enter credentials locally:
-
-```bash
-cp .dev.vars.example .dev.vars
-```
-
-`.dev.vars` is ignored by Git. It must contain the bot token and webhook secret locally. Do not send credentials in chat or commit them.
-
-Apply migrations locally and start the Worker:
-
-```bash
-uv run pywrangler d1 migrations apply telegram-comments --local
-uv run pywrangler dev
-```
-
-The local Worker URL is printed by `pywrangler`. API calls require valid Telegram Mini App `initData`; opening `/app` in an ordinary browser intentionally does not grant a test identity. Automated tests use mocked Telegram responses and in-memory SQLite instead.
 
 ## Database migrations
 
@@ -136,10 +119,6 @@ Tests use the repository’s SQLite-backed D1 fake and mocked Telegram requests.
 
 For the first setup, update the D1 database ID and non-secret bindings in Wrangler, apply remote migrations, run CI, and manually dispatch **Deploy Python Worker** from `main`. After that first deployment, set Worker secrets and configure the Telegram webhook. For later code updates, run CI and manually dispatch the workflow again. Deployment does not set the Telegram webhook or modify the database schema.
 
-## Free-plan limits and monitoring
-
-Cloudflare documents Workers Free at 100,000 requests/day and 10 ms CPU time per invocation. D1 Free currently includes 5 million rows read/day, 100,000 rows written/day, 5 GB total account storage, up to 10 databases, and a 500 MB per-database size limit. A Free Worker invocation can issue 50 D1 queries; this design keeps each route within that limit. D1 rejects queries after daily read/write limits are reached; at storage capacity inserts and schema changes fail. Monitor Worker invocations/CPU and D1 row metrics/storage in the Cloudflare dashboard. Limits and plans change, so recheck the official pages before launch: [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/), [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/), and [D1 limits](https://developers.cloudflare.com/d1/platform/limits/).
-
 ## License
 
-MIT
+[GNU General Public License v3](LICENSE)
