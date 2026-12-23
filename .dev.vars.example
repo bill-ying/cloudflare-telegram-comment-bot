@@ -1,0 +1,31 @@
+# Local development variables (placeholder values only).
+# Copy to .dev.vars and fill in real values for local development.
+# Never commit .dev.vars to the repository.
+
+# Telegram Bot API token (from BotFather)
+TELEGRAM_BOT_TOKEN=your-bot-token-here
+
+# Telegram webhook secret token (randomly generated)
+TELEGRAM_WEBHOOK_SECRET=your-webhook-secret-here
+
+# Telegram channel ID (numeric, from @getUpdates output or channel info)
+TELEGRAM_CHANNEL_ID=your-channel-id-here
+
+# Telegram numeric user ID of the channel owner/admin
+ADMIN_TELEGRAM_USER_ID=your-admin-telegram-user-id-here
+
+# Public display name for the administrator
+ADMIN_DISPLAY_NAME=Channel Admin
+
+# Identity mode: "username_or_pseudonym" or "pseudonym_only"
+PUBLIC_IDENTITY_MODE=username_or_pseudonym
+
+# Maximum length for comment text
+MAX_COMMENT_LENGTH=1000
+
+# Maximum age in seconds for Mini App initData
+INIT_DATA_MAX_AGE_SECONDS=300
+
+# Bot username and Mini App short name configured with BotFather.
+BOT_USERNAME=your_bot_username
+MINI_APP_SHORT_NAME=comments

@@ -151,8 +151,12 @@ activemq-data/
 
 # Environments
 .env
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
 .envrc
 .venv
+.venv-workers/
 env/
 venv/
 ENV/
@@ -221,3 +225,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Cloudflare / D1
+.wrangler/
+dist/
+*.sqlite
+*.sqlite3
+worker_code/
+python_modules/

@@ -1,0 +1,28 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "cloudflare-telegram-comment-bot",
+	"main": "src/cloudflare_telegram_comment_bot/worker.py",
+	"compatibility_date": "2026-12-22",
+	"compatibility_flags": [
+		"python_workers"
+	],
+	"workers_dev": true,
+	"vars": {
+		"TELEGRAM_CHANNEL_ID": "REPLACE_WITH_PRIVATE_CHANNEL_ID",
+		"ADMIN_TELEGRAM_USER_ID": "REPLACE_WITH_ADMIN_NUMERIC_USER_ID",
+		"ADMIN_DISPLAY_NAME": "Channel Admin",
+		"PUBLIC_IDENTITY_MODE": "username_or_pseudonym",
+		"MAX_COMMENT_LENGTH": "1000",
+		"INIT_DATA_MAX_AGE_SECONDS": "300",
+		"BOT_USERNAME": "REPLACE_WITH_BOT_USERNAME",
+		"MINI_APP_SHORT_NAME": "comments"
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "telegram-comments",
+			"database_id": "9d290e10-7c24-4e61-bf51-b8c924a263d1",
+			"migrations_dir": "migrations"
+		}
+	]
+}

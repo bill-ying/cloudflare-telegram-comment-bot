@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test & Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install project tooling
+        run: uv sync --group dev
+
+      - name: Lint (ruff)
+        run: uv run ruff check .
+
+      - name: Format check (ruff)
+        run: uv run ruff format --check .
+
+      - name: Run unit tests
+        run: uv run python -m unittest discover tests -v
+
+      - name: Validate migrations
+        run: uv run python -c "import sqlite3; from pathlib import Path; c=sqlite3.connect(':memory:'); [c.executescript(p.read_text()) for p in sorted(Path('migrations').glob('*.sql'))]; print('All migrations applied')"
+
+      - name: Validate Wrangler configuration
+        run: uv run pywrangler deploy --dry-run
