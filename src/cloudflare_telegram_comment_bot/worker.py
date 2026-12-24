@@ -107,7 +107,7 @@ async def _tg_api(
 ) -> dict:
     """Call the Telegram Bot API and return parsed JSON response body."""
     url = f"https://api.telegram.org/bot{bot_token}/{method}"
-    body = json.dumps(params or {}).encode("utf-8")
+    body = json.dumps(params or {})
     resp = await fetch(
         url,
         method="POST",
@@ -216,7 +216,7 @@ async def fetch(request, env, ctx) -> _Response:
     global _global_fetch
     if _global_fetch is None:
         try:
-            from js import fetch as runtime_fetch
+            from workers import fetch as runtime_fetch
 
             _global_fetch = runtime_fetch
         except ImportError:

@@ -139,6 +139,48 @@ class TestWorkerAPI(unittest.TestCase):
         self.assertEqual(json.loads(first.body)["status"], "ok")
         self.assertEqual(json.loads(second.body)["status"], "duplicate")
 
+    def test_webhook_start_command_sends_reply(self):
+        sent = []
+
+        class OkMessageResponse:
+            async def text(self):
+                return json.dumps({"ok": True, "result": {"message_id": 1}})
+
+        async def capture_fetch(url, **kwargs):
+            sent.append((url, kwargs))
+            return OkMessageResponse()
+
+        worker._global_fetch = capture_fetch
+        request = Request(
+            method="POST",
+            url="https://comments.example/webhook",
+            headers={"X-Telegram-Bot-Api-Secret-Token": "webhook-secret"},
+            body=json.dumps(
+                {
+                    "update_id": 7003,
+                    "message": {
+                        "chat": {"id": 99, "type": "private"},
+                        "from": {"id": 99},
+                        "text": "/start",
+                    },
+                }
+            ),
+        )
+        response = asyncio.run(worker.fetch(request, self.env, None))
+        self.assertEqual(response.status, 200)
+        self.assertEqual(len(sent), 1)
+        url, kwargs = sent[0]
+        self.assertTrue(url.endswith("/sendMessage"))
+        self.assertIsInstance(kwargs["body"], str)
+        payload = json.loads(kwargs["body"])
+        self.assertEqual(payload["chat_id"], 99)
+        self.assertIn("Admin commands:", payload["text"])
+
+    def test_entrypoint_shim_exports_default(self):
+        import entry
+
+        self.assertIs(entry.Default, worker.Default)
+
     def test_invalid_webhook_secret_is_rejected(self):
         request = Request(
             method="POST",

@@ -1,7 +1,7 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "cloudflare-telegram-comment-bot",
-	"main": "src/cloudflare_telegram_comment_bot/worker.py",
+	"main": "src/entry.py",
 	"compatibility_date": "2026-12-22",
 	"compatibility_flags": [
 		"python_workers"

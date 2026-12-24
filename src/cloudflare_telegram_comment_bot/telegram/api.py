@@ -26,7 +26,7 @@ async def request(
         f"https://api.telegram.org/bot{bot_token}/{method}",
         method="POST",
         headers={"Content-Type": "application/json", **(headers or {})},
-        body=json.dumps(payload).encode("utf-8"),
+        body=json.dumps(payload),
     )
     if hasattr(response, "__await__"):
         response = await response
