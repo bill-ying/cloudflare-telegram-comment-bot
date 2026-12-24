@@ -240,7 +240,7 @@ async def _attach(message_id_raw: str, admin_id: int, env: Any, fetch_fn: Any) -
                 "chat_id": int(channel),
                 "message_id": message_id,
                 "reply_markup": {
-                    "inline_keyboard": [[{"text": "💬 Comments", "url": url}]]
+                    "inline_keyboard": [[{"text": "💬 参与讨论 - Click here, then tap Launch.", "url": url}]]
                 },
             },
         )
