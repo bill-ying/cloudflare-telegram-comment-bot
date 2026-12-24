@@ -41,7 +41,7 @@ uv run pywrangler login
 uv run pywrangler d1 create telegram-comments
 ```
 
-Replace the placeholder database ID and the channel/admin/bot username placeholders in `wrangler.jsonc` with the values collected during Telegram setup. These non-secret bindings are only visible to Worker code; they are never included in Mini App responses.
+Update the D1 `database_id` (if using a new database) and non-secret defaults in `wrangler.jsonc` (`ADMIN_DISPLAY_NAME`, `PUBLIC_IDENTITY_MODE`, `MAX_COMMENT_LENGTH`, `INIT_DATA_MAX_AGE_SECONDS`, `MINI_APP_SHORT_NAME`). Private identifiers (`TELEGRAM_CHANNEL_ID`, `ADMIN_TELEGRAM_USER_ID`, `BOT_USERNAME`) and credentials (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`) are kept out of `wrangler.jsonc` and stored as Cloudflare Worker secrets. None of these bindings are included in Mini App responses.
 
 ## Database migrations
 
@@ -62,9 +62,12 @@ After the first Worker deployment, set production secrets through Wrangler or th
 ```bash
 uv run pywrangler secret put TELEGRAM_BOT_TOKEN
 uv run pywrangler secret put TELEGRAM_WEBHOOK_SECRET
+uv run pywrangler secret put TELEGRAM_CHANNEL_ID
+uv run pywrangler secret put ADMIN_TELEGRAM_USER_ID
+uv run pywrangler secret put BOT_USERNAME
 ```
 
-Use a random webhook secret accepted by Telegram (for example, generate one locally with `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`). After deployment, set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, and `WORKER_URL` in a trusted local shell without saving them in shell history, then run:
+Use a random webhook secret accepted by Telegram (for example, generate one locally with `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`). After deployment, set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, and `WORKER_URL` (with no trailing slash) in a trusted local shell without saving them in shell history, then run:
 
 ```bash
 curl --fail --silent --show-error -X POST \
@@ -76,6 +79,28 @@ curl --fail --silent --show-error -X POST \
 The Worker checks `X-Telegram-Bot-Api-Secret-Token` with constant-time comparison and deduplicates update IDs in D1.
 
 The owner can also set the public admin label with `/setadminname <name>`. `ADMIN_DISPLAY_NAME` is the initial default.
+
+### Verify deployment and webhook
+
+If the bot does not reply to `/start`, check:
+
+1. Webhook status (does not print your token or secret):
+   ```bash
+   read -rs -p "Bot token: " TELEGRAM_BOT_TOKEN && echo
+   curl --fail --silent --show-error \
+     "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getWebhookInfo"
+   echo
+   unset TELEGRAM_BOT_TOKEN
+   ```
+2. Configured secret names and remote migration status:
+   ```bash
+   uv run pywrangler secret list
+   uv run pywrangler d1 migrations list telegram-comments --remote
+   ```
+3. Live Worker logs while sending `/start`:
+   ```bash
+   uv run pywrangler tail
+   ```
 
 ## Bot commands and post buttons
 
@@ -117,7 +142,7 @@ Tests use the repository’s SQLite-backed D1 fake and mocked Telegram requests.
 
 `.github/workflows/ci.yml` runs on pushes and pull requests to `main`. `.github/workflows/deploy.yml` is manually dispatched and restricted to the `main` branch; it uses `pywrangler deploy` and never receives the Telegram bot token. A manual workflow dispatch is the explicit deployment action. Configure GitHub `CLOUDFLARE_API_TOKEN` as a repository/environment secret and `CLOUDFLARE_ACCOUNT_ID` as an environment variable or secret. Use a narrowly scoped token with Workers edit/deploy permission for only the target account. Configure the `production` GitHub environment with required reviewers if additional approval is desired. [Cloudflare GitHub Actions guidance](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/).
 
-For the first setup, update the D1 database ID and non-secret bindings in Wrangler, apply remote migrations, run CI, and manually dispatch **Deploy Python Worker** from `main`. After that first deployment, set Worker secrets and configure the Telegram webhook. For later code updates, run CI and manually dispatch the workflow again. Deployment does not set the Telegram webhook or modify the database schema.
+For the first setup, update the D1 database ID and non-secret defaults in `wrangler.jsonc`, apply remote migrations, run CI, and manually dispatch **Deploy Python Worker** from `main`. After that first deployment, set the five Worker secrets listed above and configure the Telegram webhook. For later code updates, run CI and manually dispatch the workflow again. Deployment does not set the Telegram webhook or modify the database schema.
 
 ## License
 

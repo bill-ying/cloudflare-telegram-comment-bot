@@ -7,7 +7,7 @@ application uses:
 - ``.prepare(sql)`` → statement
 - statement ``.bind(*args)`` → itself
 - statement ``.first()`` → row dict or None
-- statement ``.all()`` → list of row dicts
+- statement ``.all()`` → D1Result dict (``{"results": [...], "success": True, "meta": {}}``)
 - statement ``.run()`` → None
 - ``.batch([...])`` → list of results
 
@@ -48,8 +48,8 @@ class Statement:
         rows = self._rows()
         return rows[0] if rows else None
 
-    def all(self) -> list[dict]:
-        return self._rows()
+    def all(self) -> dict[str, Any]:
+        return {"results": self._rows(), "success": True, "meta": {}}
 
     def run(self) -> None:
         self._rows()

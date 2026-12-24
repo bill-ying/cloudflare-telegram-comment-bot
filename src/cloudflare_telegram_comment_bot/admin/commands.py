@@ -156,11 +156,14 @@ async def handle_admin_command(
             await _send(fetch_fn, token, user_id, "Usage: /reply <comment_ref> <text>")
         return
     if cmd == "/comments":
-        rows = await _await(
+        from ..comments.service import _extract_rows
+
+        result = await _await(
             db.prepare(
                 "SELECT c.public_ref, c.display_name, c.text, u.telegram_id FROM comments c JOIN users u ON u.id = c.author_id WHERE c.status = 1 ORDER BY c.created_at DESC LIMIT 10"
             ).all()
         )
+        rows = _extract_rows(result)
         lines = [
             f"{r['public_ref']} · {r['display_name']} (private Telegram ID {r['telegram_id']}): {str(r['text'])[:120]}"
             for r in rows

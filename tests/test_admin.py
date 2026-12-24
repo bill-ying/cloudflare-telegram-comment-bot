@@ -66,6 +66,19 @@ class TestAdminCommands(unittest.TestCase):
         button = body["reply_markup"]["inline_keyboard"][0][0]
         self.assertIn(f"startapp={post['ref']}", button["url"])
 
+    def test_admin_comments_reads_d1_result_rows(self):
+        author = self.db.seed_user(telegram_id=12345, username="alice")
+        self.db.seed_comment(
+            self.post_id, author, "Hello admin", "@alice", "commentref1"
+        )
+        asyncio.run(handle_admin_command("/comments", "", 99, self.env, self.fetch))
+        self.assertEqual(len(self.calls), 1)
+        body = json.loads(self.calls[0][1]["body"])
+        self.assertIn("commentref1", body["text"])
+        self.assertIn("@alice", body["text"])
+        self.assertIn("12345", body["text"])
+        self.assertIn("Hello admin", body["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

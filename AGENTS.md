@@ -24,29 +24,33 @@ uv run ruff check . && uv run ruff format --check .
 ## File Structure
 
 ```
-src/cloudflare_telegram_comment_bot/
-  worker.py           # Cloudflare Workers fetch handler (entry point)
-  config.py           # Environment binding helpers
-  auth/
-    init_data.py      # Telegram Mini App HMAC-SHA-256 validation
-  db/
-    queries.py        # D1 query helpers (sync/awaitable agnostic)
-  membership/
-    check.py          # Channel membership verification
-  comments/
-    service.py        # Comment CRUD, idempotency, moderation
-  telegram/
-    api.py            # Bot API client (outbound fetch)
-    webhook.py        # Webhook update routing
-  admin/
-    commands.py       # Admin bot command handlers
-  workers_response.py # ASGI adapter for local dev
+src/
+  entry.py            # Cloudflare Workers top-level entrypoint shim
+  cloudflare_telegram_comment_bot/
+    worker.py         # Cloudflare Workers fetch handler (entry point)
+    config.py         # Environment binding helpers
+    auth/
+      init_data.py    # Telegram Mini App HMAC-SHA-256 validation
+    db/
+      queries.py      # D1 query helpers (sync/awaitable agnostic)
+    membership/
+      check.py        # Channel membership verification
+    comments/
+      service.py      # Comment CRUD, idempotency, moderation
+    telegram/
+      api.py          # Bot API client (outbound fetch)
+      webhook.py      # Webhook update routing
+    admin/
+      commands.py     # Admin bot command handlers
 tests/
   fakes/d1.py         # Real SQLite-backed D1 test double
+  test_admin.py       # Admin command tests
   test_auth.py        # initData validation tests
   test_comments.py    # Comment service tests
+  test_worker.py      # Worker HTTP/webhook/API tests
 migrations/
-  0001_init.sql       # D1 schema (versioned)
+  0001_init.sql
+  0002_rate_limits_and_post_uniqueness.sql
 ```
 
 ## Development Rules
@@ -84,15 +88,24 @@ migrations/
 
 Edit the `_MINI_APP_HTML` string in `worker.py` (or add a `web/index.html`
 and serve it as an asset if it grows). Keep it self-contained — no build step,
-no external CDN dependencies.
+and no external CDN dependencies other than the Telegram Web App SDK
+(`https://telegram.org/js/telegram-web-app.js`).
 
 ## Cloudflare Worker Runtime Notes
 
 - Python Workers use Pyodide / WebAssembly — **no native extensions**
 - Use `workers-py` / `pywrangler`, a `WorkerEntrypoint` class and async `fetch`
   method. Do not use an ASGI server as the production entry point.
-- `fetch` is a global available in the request handler
-- D1 bindings are asynchronous — await prepared statement methods
+- Keep `wrangler.jsonc` `"main": "src/entry.py"` so Wrangler attaches
+  `cloudflare_telegram_comment_bot/` as a package (pointing `"main"` directly at
+  `worker.py` breaks package-relative imports).
+- Use `from workers import fetch` (not `from js import fetch`) when passing
+  Python keyword arguments (`method=`, `headers=dict`, `body=str`).
+- Incoming `js.Request.headers` has case-insensitive `.get()` and no `.items()`
+  — use `_header_value()` in `worker.py`.
+- D1 bindings are asynchronous — await prepared statement methods. `stmt.all()`
+  returns a `D1Result` (`{"results": [...], "success": True, "meta": {...}}`),
+  not a bare list — use `_extract_rows()` from `comments/service.py`.
 - Environment bindings are on `env` object (e.g. `env.DB`, `env.TELEGRAM_BOT_TOKEN`)
 - Always run unit tests before deploying
 

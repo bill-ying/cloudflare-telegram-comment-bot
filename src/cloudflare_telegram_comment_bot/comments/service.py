@@ -33,9 +33,23 @@ async def _first(db: Any, sql: str, *params: Any) -> dict | None:
     return _mapping(row) if row is not None else None
 
 
+def _extract_rows(result: Any) -> list[dict]:
+    if result is None:
+        return []
+    if hasattr(result, "to_py"):
+        result = result.to_py()
+    if isinstance(result, dict) and "results" in result:
+        rows = result["results"]
+    elif hasattr(result, "results"):
+        rows = result.results
+    else:
+        rows = result
+    return [_mapping(row) for row in (rows or [])]
+
+
 async def _all(db: Any, sql: str, *params: Any) -> list[dict]:
     stmt = db.prepare(sql).bind(*params)
-    return [_mapping(row) for row in (await _value(stmt.all()))]
+    return _extract_rows(await _value(stmt.all()))
 
 
 async def _run(db: Any, sql: str, *params: Any) -> Any:

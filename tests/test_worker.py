@@ -104,6 +104,28 @@ class TestWorkerAPI(unittest.TestCase):
         response = asyncio.run(worker.fetch(request, self.env, None))
         self.assertEqual(response.status, 403)
 
+    def test_js_like_headers_without_items_supported_on_api_routes(self):
+        class JsHeaders:
+            def __init__(self, values):
+                self._values = {k.lower(): v for k, v in values.items()}
+
+            def get(self, name):
+                return self._values.get(name.lower())
+
+        auth = signed_init_data({"id": 42, "username": "alice"})
+        request = Request(
+            method="POST",
+            headers=JsHeaders(
+                {
+                    "Authorization": "tma " + auth,
+                    "Origin": "https://attacker.example",
+                }
+            ),
+            body=json.dumps({"text": "hello", "idempotency_key": "key-1"}),
+        )
+        response = asyncio.run(worker.fetch(request, self.env, None))
+        self.assertEqual(response.status, 403)
+
     def test_missing_init_data_is_unauthorized(self):
         response = asyncio.run(worker.fetch(Request(), self.env, None))
         self.assertEqual(response.status, 401)

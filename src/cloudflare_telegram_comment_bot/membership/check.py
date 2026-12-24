@@ -77,7 +77,7 @@ async def _get_chat_member(
     provide a mock that returns ``{"status": "member"}`` without touching
     Telegram's servers.
     """
-    from .telegram.api import request as telegram_request
+    from ..telegram.api import request as telegram_request
 
     # Admin bypass: allow the configured admin unconditionally.
     result = await telegram_request(

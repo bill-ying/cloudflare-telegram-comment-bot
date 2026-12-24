@@ -165,13 +165,30 @@ def _request_path(url: str) -> str:
     return urlparse(url).path or "/"
 
 
+def _header_value(request, name: str) -> str:
+    headers = getattr(request, "headers", None)
+    if headers is None:
+        return ""
+    if hasattr(headers, "get"):
+        value = headers.get(name)
+        if value:
+            return str(value)
+        lowered = name.lower()
+        if lowered != name:
+            value = headers.get(lowered)
+            if value:
+                return str(value)
+    if hasattr(headers, "items"):
+        lowered = name.lower()
+        for key, value in headers.items():
+            if str(key).lower() == lowered:
+                return str(value) if value is not None else ""
+    return ""
+
+
 def _extract_init_data(request) -> str:
     """Read initData from ``Authorization: tma <initData>`` header (Telegram Mini App convention)."""
-    headers = getattr(request, "headers", {}) or {}
-    try:
-        authorization = headers.get("Authorization") or ""
-    except AttributeError:
-        authorization = ""
+    authorization = _header_value(request, "Authorization")
     if isinstance(authorization, str):
         parts = authorization.split(" ", 1)
         if len(parts) == 2 and parts[0].lower() == "tma":
@@ -180,14 +197,7 @@ def _extract_init_data(request) -> str:
 
 
 def _extract_webhook_secret(request) -> str:
-    headers = getattr(request, "headers", {}) or {}
-    try:
-        value = headers.get("X-Telegram-Bot-Api-Secret-Token") or ""
-        if value:
-            return value
-    except AttributeError:
-        return ""
-    return ""
+    return _header_value(request, "X-Telegram-Bot-Api-Secret-Token")
 
 
 async def _read_json(request) -> dict | None:
@@ -244,14 +254,7 @@ async def fetch(request, env, ctx) -> _Response:
 
     # --- API routes ---
     if path.startswith("/api/"):
-        origin = next(
-            (
-                v
-                for k, v in (getattr(request, "headers", {}) or {}).items()
-                if k.lower() == "origin"
-            ),
-            None,
-        )
+        origin = _header_value(request, "Origin")
         if method == "POST" and origin:
             from urllib.parse import urlparse
 
