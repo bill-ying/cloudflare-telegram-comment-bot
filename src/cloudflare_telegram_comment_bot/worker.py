@@ -956,8 +956,9 @@ _MINI_APP_HTML = """<!doctype html>
     };
     commentsByRef.set(entry.ref, entry);
     if (entry.parent_ref) {
-      (childrenByParent.get(entry.parent_ref) || []).push(entry);
-      childrenByParent.set(entry.parent_ref, childrenByParent.get(entry.parent_ref));
+      const children = childrenByParent.get(entry.parent_ref) || [];
+      children.push(entry);
+      childrenByParent.set(entry.parent_ref, children);
     } else {
       topLevelRefs.push(entry.ref);
       topLevelRefs.sort((a, b) => commentsByRef.get(a).created_at - commentsByRef.get(b).created_at);
