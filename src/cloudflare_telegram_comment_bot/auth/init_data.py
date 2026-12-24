@@ -6,10 +6,11 @@ Implements Telegram's documented Web App initData validation algorithm exactly:
 2. Remove the ``hash`` parameter.
 3. Sort the remaining ``key=value`` pairs lexicographically by key.
 4. Join them with ``\n`` to form the data check string.
-5. Compute HMAC-SHA-256 over the data check string using
-   ``SHA256(bot_token)`` as the secret key.
-6. Compare the result with the provided hash in constant time.
-7. Validate ``auth_date`` against a configurable maximum age.
+5. Derive the secret key as HMAC-SHA-256 with ``WebAppData`` as the key and
+   the bot token as the message.
+6. Compute HMAC-SHA-256 over the data check string using that secret key.
+7. Compare the result with the provided hash in constant time.
+8. Validate ``auth_date`` against a configurable maximum age.
 
 Never log raw initData, the bot token, or the authentication hash.
 """
@@ -25,6 +26,11 @@ from urllib.parse import parse_qsl
 
 class InitDataError(ValueError):
     """Raised when initData is missing, malformed, expired or invalid."""
+
+
+def _derive_secret_key(bot_token: str) -> bytes:
+    """Derive the Telegram Mini App initData key from the bot token."""
+    return hmac.new(b"WebAppData", bot_token.encode("utf-8"), hashlib.sha256).digest()
 
 
 def parse_init_data(raw: str) -> dict[str, str]:
@@ -60,7 +66,7 @@ def validate_init_data(
     data_check_string = "\n".join(
         f"{key}={value}" for key, value in sorted(params.items())
     )
-    secret_key = hashlib.sha256(bot_token.encode("utf-8")).digest()
+    secret_key = _derive_secret_key(bot_token)
     computed = hmac.new(
         secret_key, data_check_string.encode("utf-8"), hashlib.sha256
     ).hexdigest()

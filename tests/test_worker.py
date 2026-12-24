@@ -24,7 +24,7 @@ def signed_init_data(user: dict) -> str:
         "auth_date": str(int(time.time())),
     }
     message = "\n".join(f"{key}={value}" for key, value in sorted(values.items()))
-    key = hashlib.sha256(TOKEN.encode()).digest()
+    key = hmac.new(b"WebAppData", TOKEN.encode(), hashlib.sha256).digest()
     values["hash"] = hmac.new(key, message.encode(), hashlib.sha256).hexdigest()
     return urlencode(values)
 

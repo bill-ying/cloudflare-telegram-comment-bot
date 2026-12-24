@@ -939,7 +939,7 @@ _MINI_APP_HTML = """<!doctype html>
       cursor = data.comments && data.comments.length ? `${data.comments[data.comments.length - 1].createdAt}:${data.comments[data.comments.length - 1].ref}` : cursor;
       render();
     } catch (e) {
-      if (e.status === 401) showError("Not authorized. Start the bot and join the channel, then reopen this Mini App.");
+      if (e.status === 401) showError("Could not verify your Telegram session. Close and reopen this Mini App.");
       else if (e.status === 403) showError("Access denied: you must be a member of the channel.");
       else showError(e.message || "Failed to load comments.");
     } finally {

@@ -113,8 +113,9 @@ and no external CDN dependencies other than the Telegram Web App SDK
 
 - Bot API base: `https://api.telegram.org/bot<TOKEN>/`
 - Webhook secret in header: `X-Telegram-Bot-Api-Secret-Token`
-- Mini App initData HMAC: `SHA256(bot_token)` as key, sorted `key=value` pairs
-  joined by `\n` as message (see `auth/init_data.py`)
+- Mini App initData HMAC: derive the secret key with HMAC-SHA-256 using
+  `WebAppData` as the key and the bot token as the message, then HMAC the
+  sorted `key=value` pairs joined by `\n` (see `auth/init_data.py`)
 - `getChatMember` statuses: `creator`, `administrator`, `member`, `restricted`,
   `left`, `kicked` — only first four are eligible
 

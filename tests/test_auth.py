@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 
 from cloudflare_telegram_comment_bot.auth.init_data import (
     InitDataError,
+    _derive_secret_key,
     extract_user,
     parse_init_data,
     validate_init_data,
@@ -27,7 +28,7 @@ def make_valid_init_data(bot_token: str, user: dict, auth_age: int = 60) -> str:
         "auth_date": str(int(time.time()) - auth_age),
     }
     data_check_string = "\n".join(f"{k}={v}" for k, v in sorted(params.items()))
-    secret = hashlib.sha256(bot_token.encode()).digest()
+    secret = hmac.new(b"WebAppData", bot_token.encode(), hashlib.sha256).digest()
     params["hash"] = hmac.new(
         secret, data_check_string.encode(), hashlib.sha256
     ).hexdigest()
@@ -59,6 +60,13 @@ class TestParseInitData(unittest.TestCase):
 
 class TestValidateInitData(unittest.TestCase):
     VALID_TOKEN = "123456:ABC-DEF1234ghVXLr_Xsgev0sHigh3zGsSI"
+
+    def test_secret_key_matches_telegram_documented_example(self) -> None:
+        token = "5768337691:AAH5YkoiEuPk8-FZa32hStHTqXiLPtAEhx8"
+        self.assertEqual(
+            _derive_secret_key(token).hex(),
+            "a5c609aa52f63cb5e6d8ceb6e4138726ea82bbc36bb786d64482d445ea38ee5f",
+        )
 
     def test_valid_init_data_accepted(self) -> None:
         raw = make_valid_init_data(
