@@ -34,7 +34,9 @@ class Statement:
         self._params: tuple = ()
 
     def bind(self, *args: Any) -> Statement:
-        self._params = self._params + tuple(args)
+        if self._params:
+            raise RuntimeError("D1 prepared statements must bind all values at once")
+        self._params = tuple(args)
         return self
 
     def _rows(self) -> list[dict]:

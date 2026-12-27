@@ -76,9 +76,10 @@ class D1Database:
 
     def _statement(self, sql: str, params: tuple[Any, ...]) -> Any:
         stmt = self._d1.prepare(sql)
-        for p in params:
-            stmt = stmt.bind(p)
-        return stmt
+        # D1's bind() accepts the complete ordered parameter list for a
+        # prepared statement. Bind once, including when the query has several
+        # placeholders.
+        return stmt.bind(*params) if params else stmt
 
     @staticmethod
     async def _await_if_needed(value: Any) -> Any:
