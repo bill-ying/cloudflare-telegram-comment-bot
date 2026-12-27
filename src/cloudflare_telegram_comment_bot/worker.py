@@ -9,6 +9,7 @@ command registry, and the notification event bus.
 from __future__ import annotations
 
 import json
+import time
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -199,6 +200,20 @@ class App:
     # ------------------------------------------------------------------
 
     async def process_update(self, update: dict) -> None:
+        channel_post = update.get("channel_post") or update.get("edited_channel_post")
+        if isinstance(channel_post, dict):
+            chat = channel_post.get("chat") or {}
+            message_id = channel_post.get("message_id")
+            text = channel_post.get("text") or channel_post.get("caption") or ""
+            if chat.get("id") == self.config.channel_id and isinstance(message_id, int):
+                first_line = next(
+                    (line.strip() for line in text.splitlines() if line.strip()),
+                    "Channel post",
+                )
+                await self.repo.upsert_channel_post(
+                    int(chat["id"]), message_id, first_line[:200], int(time.time())
+                )
+            return
         message = update.get("message") or update.get("edited_message")
         if not isinstance(message, dict):
             return

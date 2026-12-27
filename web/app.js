@@ -117,7 +117,6 @@
         adminDisplayName = data.adminDisplayName || "Channel Admin";
         viewerDisplayName = data.viewer && data.viewer.displayName || viewerDisplayName;
         EL("title").textContent = data.post.title || "Comments";
-        EL("postTitle").textContent = data.post.title || "";
       }
       for (const c of (data.comments || [])) addComment(c);
       hasMore = data.hasMore === true;

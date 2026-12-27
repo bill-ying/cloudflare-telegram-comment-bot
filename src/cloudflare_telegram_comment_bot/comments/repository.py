@@ -106,6 +106,28 @@ class CommentRepository:
             now,
         )
 
+    async def upsert_channel_post(
+        self, channel_id: int, message_id: int, title: str, now: int
+    ) -> None:
+        existing = await self.find_post_by_message_id(channel_id, message_id)
+        if existing is not None:
+            await self._db.run(
+                "UPDATE posts SET title = ?, updated_at = ? WHERE channel_id = ? AND message_id = ?",
+                title,
+                int(now),
+                int(channel_id),
+                int(message_id),
+            )
+            return
+        await self.insert_post(
+            EntityFactory.new_post_id(),
+            EntityFactory.new_post_ref(),
+            channel_id,
+            message_id,
+            title,
+            now,
+        )
+
     async def find_comment_post_id_in_channel(
         self, public_ref: str, channel_id: int
     ) -> dict | None:
