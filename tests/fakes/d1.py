@@ -72,8 +72,33 @@ class SqliteD1:
     def prepare(self, sql: str) -> Statement:
         return Statement(self.conn, sql)
 
-    def batch(self, statements: list[Statement]) -> list[dict | None]:
-        return [s.first() for s in statements]
+    # --- Async Database protocol (used by the D1 adapter) ---------------
+    # These bridge synchronous SQLite into async call sites; the production
+    # D1Database adapter awaits the real binding.
+
+    async def first(self, sql: str, *params: Any) -> dict | None:
+        stmt = Statement(self.conn, sql).bind(*params)
+        return stmt.first()
+
+    async def all(self, sql: str, *params: Any) -> list[dict]:
+        stmt = Statement(self.conn, sql).bind(*params)
+        result = stmt.all()
+        if isinstance(result, dict) and "results" in result:
+            return result["results"]
+        return result
+
+    async def run(self, sql: str, *params: Any) -> Any:
+        stmt = Statement(self.conn, sql).bind(*params)
+        return stmt.run()
+
+    async def batch(self, statements: list[Any]) -> Any:
+        out: list[Any] = []
+        for s in statements:
+            if hasattr(s, "first"):
+                out.append(s.first())
+            else:
+                out.append(None)
+        return out
 
     # --- helpers for tests -------------------------------------------------
     def seed_user(

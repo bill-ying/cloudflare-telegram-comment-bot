@@ -1,264 +1,353 @@
-"""Private Telegram admin commands. Every action is gated by numeric user ID."""
+"""Private Telegram admin commands (Command pattern).
+
+Each command is an :class:`AdminCommand` object with a ``name`` and an
+async ``handle(context)``.  :class:`AdminCommandRegistry` maps command
+names to instances — no if/elif dispatch chains.
+"""
 
 from __future__ import annotations
 
-import secrets
-from typing import Any
-from urllib.parse import quote
+import time
+from abc import ABC, abstractmethod
 
-from ..config import env_str
+from ..comments.factory import EntityFactory
+from ..comments.repository import CommentRepository
+from ..comments.service import CommentService
+from ..config import Config
+from ..db.adapter import D1Database
+from ..telegram.api import TelegramClient
+
+START_MESSAGE = "Open the Comments button on a channel post to join its discussion."
+HELP_TEXT = (
+    "Admin commands: /attach <message_id>, /comments, /reply <comment_ref> <text>, "
+    "/hide <comment_ref>, /restore <comment_ref>, /lock <post_ref>, /unlock <post_ref>, "
+    "/disable <post_ref>, /enable <post_ref>, /setadminname <name>, /stats"
+)
 
 
-async def _await(value: Any) -> Any:
-    return await value if hasattr(value, "__await__") else value
+class AdminContext:
+    """Per-request context handed to command handlers (Parameter Object)."""
+
+    def __init__(
+        self,
+        config: Config,
+        repo: CommentRepository,
+        service: CommentService,
+        telegram: TelegramClient,
+        user_id: int,
+        args: str = "",
+    ) -> None:
+        self.config = config
+        self.repo = repo
+        self.service = service
+        self.telegram = telegram
+        self.user_id = user_id
+        self.args = args
+
+    @property
+    def is_admin(self) -> bool:
+        return str(self.user_id) == str(self.config.admin_user_id)
+
+    async def send(self, text: str) -> None:
+        await self.telegram.send_message(chat_id=self.user_id, text=text)
+
+    async def admin_display_name(self) -> str:
+        """Configured admin name: DB override first, then env binding."""
+        row = await self.repo.get_config("admin_display_name")
+        if row:
+            return str(row["value"])
+        return self.config.admin_display_name
 
 
-async def _send(
-    fetch_fn: Any, token: str, chat_id: int, text: str, markup: dict | None = None
-) -> None:
-    from ..telegram.api import request
+class AdminCommand(ABC):
+    """Base class for admin command handlers."""
 
-    body = {"chat_id": chat_id, "text": text}
-    if markup:
-        body["reply_markup"] = markup
-    await request(fetch_fn, token, "sendMessage", json_body=body)
+    name: str
+
+    @abstractmethod
+    async def handle(self, ctx: AdminContext) -> None: ...
+
+
+class _InfoCommand(AdminCommand):
+    """/start and /help share behaviour: help text for admins,
+    a pointer to the Comment button for everyone else."""
+
+    async def handle(self, ctx: AdminContext) -> None:
+        if ctx.is_admin:
+            await ctx.send(HELP_TEXT)
+        else:
+            await ctx.send(START_MESSAGE)
+
+
+class StartCommand(_InfoCommand):
+    name = "/start"
+
+
+class HelpCommand(_InfoCommand):
+    name = "/help"
+
+
+class AttachCommand(AdminCommand):
+    name = "/attach"
+
+    async def handle(self, ctx: AdminContext) -> None:
+        if not ctx.is_admin:
+            return
+        message_id_raw = ctx.args.strip()
+        token = ctx.config.bot_token
+        channel_id = ctx.config.channel_id
+        bot_username = ctx.config.bot_username
+        app_name = ctx.config.mini_app_short_name
+        if not (
+            token
+            and channel_id
+            and bot_username
+            and app_name
+            and message_id_raw.isdigit()
+        ):
+            if token:
+                await ctx.send(
+                    "Configure BOT_USERNAME and MINI_APP_SHORT_NAME, then use /attach <message_id>."
+                )
+            return
+        message_id = int(message_id_raw)
+        existing = await ctx.repo.find_post_by_message_id(channel_id, message_id)
+        if existing is not None:
+            ref = str(existing["ref"])
+        else:
+            ref = EntityFactory.new_post_ref()
+            post_id = EntityFactory.new_post_id()
+            now = int(time.time())
+            await ctx.repo.insert_post(
+                post_id, ref, channel_id, message_id, "Channel post", now
+            )
+        url = f"https://t.me/{bot_username}/{app_name}?startapp={ref}"
+        try:
+            await ctx.telegram.request(
+                "editMessageReplyMarkup",
+                json_body={
+                    "chat_id": channel_id,
+                    "message_id": message_id,
+                    "reply_markup": {
+                        "inline_keyboard": [
+                            [
+                                {
+                                    "text": "💬 参与讨论 - Click here, then tap Launch.",
+                                    "url": url,
+                                }
+                            ]
+                        ]
+                    },
+                },
+            )
+        except Exception:
+            await ctx.send(
+                "Telegram could not edit that message. The discussion reference is "
+                "registered; check the channel ID and bot edit rights, then retry /attach."
+            )
+            return
+        await ctx.send(f"Comment button attached for discussion {ref}.")
+
+
+class _PostStateCommand(AdminCommand):
+    """Base for lock/unlock and disable/enable commands."""
+
+    action: str
+
+    async def handle(self, ctx: AdminContext) -> None:
+        if not ctx.is_admin:
+            return
+        channel_id = ctx.config.channel_id
+        ref = ctx.args.strip()
+        post = (
+            await ctx.repo.resolve_post(channel_id, ref)
+            if channel_id is not None and ref
+            else None
+        )
+        if post is None:
+            await ctx.send(f"Post not found. Usage: {self.name} <post_ref>")
+            return
+        if self.action == "lock":
+            await ctx.service.set_post_locked(post["id"], True)
+            reply = f"Discussion locked for {post['ref']}."
+        elif self.action == "unlock":
+            await ctx.service.set_post_locked(post["id"], False)
+            reply = f"Discussion unlocked for {post['ref']}."
+        elif self.action == "enable":
+            await ctx.service.set_comments_enabled(post["id"], True)
+            reply = f"Comments enabled for {post['ref']}."
+        else:  # disable
+            await ctx.service.set_comments_enabled(post["id"], False)
+            reply = f"Comments disabled for {post['ref']}."
+        await ctx.send(reply)
+
+
+class LockCommand(_PostStateCommand):
+    name = "/lock"
+    action = "lock"
+
+
+class UnlockCommand(_PostStateCommand):
+    name = "/unlock"
+    action = "unlock"
+
+
+class EnableCommand(_PostStateCommand):
+    name = "/enable"
+    action = "enable"
+
+
+class DisableCommand(_PostStateCommand):
+    name = "/disable"
+    action = "disable"
+
+
+class SetAdminNameCommand(AdminCommand):
+    name = "/setadminname"
+
+    async def handle(self, ctx: AdminContext) -> None:
+        if not ctx.is_admin:
+            return
+        name = ctx.args.strip()[:80]
+        if not name:
+            await ctx.send("Usage: /setadminname <name>")
+        else:
+            await ctx.repo.set_config("admin_display_name", name)
+            await ctx.send("Public administrator name updated.")
+
+
+class _ModerateCommand(AdminCommand):
+    action: str
+
+    async def handle(self, ctx: AdminContext) -> None:
+        if not ctx.is_admin:
+            return
+        result = await ctx.service.moderate(ctx.args.strip(), self.action)
+        await ctx.send("Comment updated." if result else "Comment not found.")
+
+
+class HideCommand(_ModerateCommand):
+    name = "/hide"
+    action = "hide"
+
+
+class RestoreCommand(_ModerateCommand):
+    name = "/restore"
+    action = "restore"
+
+
+class ReplyCommand(AdminCommand):
+    name = "/reply"
+
+    async def handle(self, ctx: AdminContext) -> None:
+        if not ctx.is_admin:
+            return
+        ref, _, text = ctx.args.partition(" ")
+        channel_id = ctx.config.channel_id
+        target = None
+        if channel_id is not None and ref and text.strip():
+            target = await ctx.repo.find_comment_post_id_in_channel(ref, channel_id)
+        if target is None:
+            await ctx.send("Usage: /reply <comment_ref> <text>")
+            return
+        post_id = target["post_id"]
+        parent = await ctx.repo.resolve_comment_by_ref(post_id, ref)
+        if parent is None or parent.get("parent_id") is not None:
+            await ctx.send("Replies must target a top-level comment.")
+            return
+        admin = await ctx.service.upsert_user(ctx.user_id, None)
+        name = await ctx.admin_display_name()
+        await ctx.service.create_comment(
+            post_id=post_id,
+            author_id=admin["id"],
+            text=text.strip(),
+            display_name=name,
+            is_admin=True,
+            parent_id=parent["id"],
+            idempotency_key=EntityFactory.new_idempotency_key(),
+        )
+        await ctx.send("Administrator reply posted.")
+
+
+class CommentsCommand(AdminCommand):
+    name = "/comments"
+
+    async def handle(self, ctx: AdminContext) -> None:
+        if not ctx.is_admin:
+            return
+        rows = await ctx.repo.list_recent_admin_comments(10)
+        lines = [
+            f"{r['public_ref']} · {r['display_name']} "
+            f"(private Telegram ID {r['telegram_id']}): {str(r['text'])[:120]}"
+            for r in rows
+        ]
+        await ctx.send("Recent comments:\n" + ("\n".join(lines) if lines else "None"))
+
+
+class StatsCommand(AdminCommand):
+    name = "/stats"
+
+    async def handle(self, ctx: AdminContext) -> None:
+        if not ctx.is_admin:
+            return
+        n = await ctx.repo.count_comments()
+        await ctx.send(f"Comments: {n}")
+
+
+class AdminCommandRegistry:
+    """Registry mapping command names to command objects."""
+
+    def __init__(self, commands: list[AdminCommand]) -> None:
+        self._commands = {cmd.name: cmd for cmd in commands}
+
+    async def dispatch(self, command: str, ctx: AdminContext) -> None:
+        cmd = self._commands.get(command)
+        if cmd is None:
+            await ctx.send("Unknown command. Send /help.")
+            return
+        await cmd.handle(ctx)
+
+
+def build_registry() -> AdminCommandRegistry:
+    return AdminCommandRegistry(
+        [
+            StartCommand(),
+            HelpCommand(),
+            AttachCommand(),
+            LockCommand(),
+            UnlockCommand(),
+            EnableCommand(),
+            DisableCommand(),
+            SetAdminNameCommand(),
+            HideCommand(),
+            RestoreCommand(),
+            ReplyCommand(),
+            CommentsCommand(),
+            StatsCommand(),
+        ]
+    )
 
 
 async def handle_admin_command(
-    cmd: str, rest: str, user_id: int, env: Any, fetch_fn: Any
+    cmd: str,
+    rest: str,
+    user_id: int,
+    env,
+    fetch_fn,
+    db: D1Database | None = None,
 ) -> None:
-    admin_id = env_str(env, "ADMIN_TELEGRAM_USER_ID")
-    token = env_str(env, "TELEGRAM_BOT_TOKEN")
+    """Compatibility entry point: build dependencies and dispatch."""
+    config = Config(env)
+    token = config.bot_token
     if not token:
         return
-    if str(user_id) != str(admin_id):
-        if cmd in {"/start", "/help"}:
-            await _send(
-                fetch_fn,
-                token,
-                user_id,
-                "Open the Comments button on a channel post to join its discussion.",
-            )
-        return
-    db = getattr(env, "DB", None)
-    if cmd == "/start" or cmd == "/help":
-        await _send(
-            fetch_fn,
-            token,
-            user_id,
-            "Admin commands: /attach <message_id>, /comments, /reply <comment_ref> <text>, /hide <comment_ref>, /restore <comment_ref>, /lock <post_ref>, /unlock <post_ref>, /disable <post_ref>, /enable <post_ref>, /setadminname <name>, /stats",
-        )
-        return
-    if cmd == "/attach":
-        await _attach(rest, user_id, env, fetch_fn)
-        return
-    if cmd in {"/lock", "/unlock"}:
-        from ..comments.service import resolve_post, set_post_locked
-
-        channel_id = env_str(env, "TELEGRAM_CHANNEL_ID")
-        post = (
-            await resolve_post(db, int(channel_id), rest)
-            if channel_id and rest
-            else None
-        )
-        if post:
-            await set_post_locked(db, post["id"], cmd == "/lock")
-            reply = f"Discussion {('locked' if cmd == '/lock' else 'unlocked')} for {post['ref']}."
-        else:
-            reply = "Post not found. Usage: /lock <post_ref>"
-        await _send(fetch_fn, token, user_id, reply)
-        return
-    if cmd in {"/disable", "/enable"}:
-        from ..comments.service import resolve_post, set_comments_enabled
-
-        channel_id = env_str(env, "TELEGRAM_CHANNEL_ID")
-        post = (
-            await resolve_post(db, int(channel_id), rest)
-            if channel_id and rest
-            else None
-        )
-        if post:
-            await set_comments_enabled(db, post["id"], cmd == "/enable")
-            reply = f"Comments {'enabled' if cmd == '/enable' else 'disabled'} for {post['ref']}."
-        else:
-            reply = f"Post not found. Usage: {cmd} <post_ref>"
-        await _send(fetch_fn, token, user_id, reply)
-        return
-    if cmd == "/setadminname":
-        name = rest.strip()[:80]
-        if not name:
-            await _send(fetch_fn, token, user_id, "Usage: /setadminname <name>")
-        else:
-            await _await(
-                db.prepare(
-                    "INSERT INTO config (key, value) VALUES ('admin_display_name', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
-                )
-                .bind(name)
-                .run()
-            )
-            await _send(fetch_fn, token, user_id, "Public administrator name updated.")
-        return
-    if cmd in {"/hide", "/restore"}:
-        from ..comments.service import moderate_comment
-
-        result = await moderate_comment(
-            db, rest.strip(), "hide" if cmd == "/hide" else "restore"
-        )
-        await _send(
-            fetch_fn,
-            token,
-            user_id,
-            "Comment updated." if result else "Comment not found.",
-        )
-        return
-    if cmd == "/reply":
-        from ..comments.service import (
-            create_comment,
-            resolve_comment_by_ref,
-            upsert_user,
-        )
-
-        ref, _, text = rest.partition(" ")
-        channel_id = env_str(env, "TELEGRAM_CHANNEL_ID")
-        target = None
-        if channel_id and ref and text.strip():
-            # Resolve public comment reference to its post without trusting message text for IDs.
-            target = await _await(
-                db.prepare(
-                    "SELECT c.post_id FROM comments c JOIN posts p ON p.id = c.post_id "
-                    "WHERE c.public_ref = ? AND p.channel_id = ?"
-                )
-                .bind(ref, int(channel_id))
-                .first()
-            )
-        if target:
-            post_id = target["post_id"]
-            parent = await resolve_comment_by_ref(db, post_id, ref)
-            if parent is None or parent.get("parent_id") is not None:
-                await _send(
-                    fetch_fn, token, user_id, "Replies must target a top-level comment."
-                )
-                return
-            admin = await upsert_user(db, user_id, None)
-            name = await _admin_name(db, env)
-            await create_comment(
-                db,
-                post_id,
-                admin["id"],
-                text.strip(),
-                name,
-                True,
-                parent["id"],
-                secrets.token_urlsafe(16),
-            )
-            await _send(fetch_fn, token, user_id, "Administrator reply posted.")
-        else:
-            await _send(fetch_fn, token, user_id, "Usage: /reply <comment_ref> <text>")
-        return
-    if cmd == "/comments":
-        from ..comments.service import _extract_rows
-
-        result = await _await(
-            db.prepare(
-                "SELECT c.public_ref, c.display_name, c.text, u.telegram_id FROM comments c JOIN users u ON u.id = c.author_id WHERE c.status = 1 ORDER BY c.created_at DESC LIMIT 10"
-            ).all()
-        )
-        rows = _extract_rows(result)
-        lines = [
-            f"{r['public_ref']} · {r['display_name']} (private Telegram ID {r['telegram_id']}): {str(r['text'])[:120]}"
-            for r in rows
-        ]
-        await _send(
-            fetch_fn,
-            token,
-            user_id,
-            "Recent comments:\n" + ("\n".join(lines) if lines else "None"),
-        )
-        return
-    if cmd == "/stats":
-        row = await _await(db.prepare("SELECT COUNT(*) AS n FROM comments").first())
-        await _send(fetch_fn, token, user_id, f"Comments: {row['n'] if row else 0}")
-        return
-    await _send(fetch_fn, token, user_id, "Unknown command. Send /help.")
-
-
-async def _admin_name(db: Any, env: Any) -> str:
-    row = await _await(
-        db.prepare("SELECT value FROM config WHERE key = 'admin_display_name'").first()
-    )
-    return (
-        str(row["value"])
-        if row
-        else (env_str(env, "ADMIN_DISPLAY_NAME", "Channel Admin") or "Channel Admin")
-    )
-
-
-async def _attach(message_id_raw: str, admin_id: int, env: Any, fetch_fn: Any) -> None:
-    from ..telegram.api import request
-
-    token = env_str(env, "TELEGRAM_BOT_TOKEN")
-    channel = env_str(env, "TELEGRAM_CHANNEL_ID")
-    bot_username = env_str(env, "BOT_USERNAME")
-    app_name = env_str(env, "MINI_APP_SHORT_NAME")
-    if not (
-        token and channel and bot_username and app_name and message_id_raw.isdigit()
-    ):
-        if token:
-            await _send(
-                fetch_fn,
-                token,
-                admin_id,
-                "Configure BOT_USERNAME and MINI_APP_SHORT_NAME, then use /attach <message_id>.",
-            )
-        return
-    message_id = int(message_id_raw)
-    db = getattr(env, "DB", None)
-    found = await _await(
-        db.prepare("SELECT ref FROM posts WHERE channel_id = ? AND message_id = ?")
-        .bind(int(channel), message_id)
-        .first()
-    )
-    ref = str(found["ref"]) if found else secrets.token_urlsafe(18)
-    title = "Channel post"
-    if not found:
-        post_id = "p_" + secrets.token_urlsafe(18)
-        now = int(__import__("time").time())
-        await _await(
-            db.prepare(
-                "INSERT INTO posts (id, ref, channel_id, message_id, title, comment_enabled, locked, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?)"
-            )
-            .bind(post_id, ref, int(channel), message_id, title, now, now)
-            .run()
-        )
-    url = f"https://t.me/{quote(bot_username)}/{quote(app_name)}?startapp={quote(ref)}"
-    try:
-        await request(
-            fetch_fn,
-            token,
-            "editMessageReplyMarkup",
-            json_body={
-                "chat_id": int(channel),
-                "message_id": message_id,
-                "reply_markup": {
-                    "inline_keyboard": [
-                        [
-                            {
-                                "text": "💬 参与讨论 - Click here, then tap Launch.",
-                                "url": url,
-                            }
-                        ]
-                    ]
-                },
-            },
-        )
-    except Exception:
-        await _send(
-            fetch_fn,
-            token,
-            admin_id,
-            "Telegram could not edit that message. The discussion reference is registered; check the channel ID and bot edit rights, then retry /attach.",
-        )
-        return
-    await _send(
-        fetch_fn, token, admin_id, f"Comment button attached for discussion {ref}."
-    )
+    if db is None:
+        raw = getattr(env, "DB", None)
+        if raw is None:
+            return
+        db = D1Database(raw)
+    repo = CommentRepository(db)
+    service = CommentService(repo)
+    telegram = TelegramClient(fetch_fn, token)
+    ctx = AdminContext(config, repo, service, telegram, int(user_id), rest)
+    await build_registry().dispatch(cmd, ctx)

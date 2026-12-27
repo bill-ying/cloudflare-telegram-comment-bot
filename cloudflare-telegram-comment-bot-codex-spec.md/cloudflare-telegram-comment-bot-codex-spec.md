@@ -292,8 +292,19 @@ Cloudflare runtime constraints require a documented adjustment.
 ### Mini App frontend
 
 -   A lightweight HTML/CSS/JavaScript Telegram Mini App.
--   Serve it from the same Worker if practical, or use another
-    Cloudflare free-tier static hosting option only if needed.
+-   Keep the frontend in `web/` as separate HTML, CSS and JavaScript
+    files and serve them as static assets from the same Worker (for
+    example via Wrangler assets), or use another Cloudflare free-tier
+    static hosting option only if needed.
+-   Do not embed the Mini App HTML as an inline Python string in
+    source code.
+-   A frontend build step is optional. If one is used it must run on
+    free tooling and must not introduce paid services; a build-free
+    static asset setup is fully acceptable.
+-   External CDN dependencies are discouraged for supply-chain and
+    privacy reasons; the Telegram Web App SDK
+    (`https://telegram.org/js/telegram-web-app.js`) is the only
+    permitted external script.
 -   Do not introduce a paid frontend hosting provider.
 -   The frontend must not contain bot tokens, Cloudflare API tokens,
     webhook secrets, or D1 credentials.
@@ -302,17 +313,86 @@ Cloudflare runtime constraints require a documented adjustment.
 
 Adapt to the existing repository rather than forcing these exact names:
 
--   `src/worker.py` --- Worker entry point and routing.
--   `src/telegram/` --- Telegram Bot API and webhook handling.
+-   `src/worker.py` --- Worker entry point, route table and request-context
+    assembly (thin composition root); no business logic.
+-   `src/telegram/` --- Telegram Bot API client class (Adapter) and webhook
+    handling.
 -   `src/auth/` --- Mini App `initData` validation and authorization.
--   `src/membership/` --- channel membership verification.
--   `src/comments/` --- comment and reply operations.
--   `src/admin/` --- administrator commands and moderation.
--   `src/db/` --- D1 access and repository functions.
--   `web/` --- Mini App HTML, CSS and JavaScript.
+-   `src/membership/` --- membership verification policy (Strategy) with TTL
+    cache (Decorator).
+-   `src/comments/` --- comment service, entity factories, moderation
+    strategies and repository.
+-   `src/admin/` --- administrator command objects and command registry
+    (Command pattern).
+-   `src/db/` --- the D1 adapter contract and its implementations.
+-   `src/notifications/` --- domain events and subscribers (Observer); may
+    live under `comments/` until separated.
+-   `web/` --- Mini App HTML, CSS and JavaScript served as assets.
 -   `migrations/` --- D1 SQL migrations.
 -   `tests/` --- automated tests.
 -   `.github/workflows/` --- CI and deployment workflows.
+
+### Object-oriented design requirements (mandatory)
+
+The implementation must follow object-oriented design. Module-level free
+functions are acceptable only for pure, stateless helpers; stateful or
+polymorphic behavior must live in classes with explicit dependencies.
+
+**Dependency injection**
+
+-   Handlers, services and clients receive their collaborators (database,
+    Telegram client, configuration, execution context) through constructors
+    or a single request-context object (Parameter Object pattern) --- never
+    through module-level mutable globals.
+-   Module-level mutable state such as a shared `fetch` handle, an in-memory
+    cache or a lazily-created database connection is forbidden; use instance
+    state instead.
+-   Tests must construct real objects with fake adapters; no monkeypatching of
+    module-level globals.
+
+**Required GoF patterns**
+
+Apply these patterns where indicated; any deviation must be documented with a
+reason:
+
+1.  **Adapter** --- Define one asynchronous D1 access contract (an adapter
+    interface with `first`, `all`, `run`, `batch`). Provide two implementations:
+    the Cloudflare D1 binding and the SQLite test double. All code goes
+    through the adapter; ad-hoc awaitable-or-sync guards
+    (`await-if-has-await`, `resolve`) are forbidden. Production code is
+    async-only; only the test double may bridge to synchronous SQLite.
+2.  **Command** --- Admin bot commands (`/attach`, `/lock`, `/reply`, ...)
+    are command objects discovered through a registry map
+    (`{"/lock": LockCommand, ...}`), not an if/elif dispatch chain. The same
+    registry approach applies to Mini App API route handlers.
+3.  **Strategy** --- Pluggable policies as strategy objects: public-identity
+    and display-name selection (`username_or_pseudonym` vs `pseudonym_only` vs
+    administrator), moderation actions (`hide`/`restore`), and membership
+    eligibility (which `getChatMember` statuses may participate). Each policy
+    has exactly one implementation module --- no duplicated eligibility sets
+    or Telegram clients.
+4.  **Factory** --- Entity creation (comment/user/post internal IDs, public
+    references, pseudonyms, idempotency-key scoping) is centralized in
+    factories so token generation and ID formats have a single source of truth.
+5.  **Observer** --- Comment creation publishes a domain event (for example
+    `CommentCreated`); admin notification is a subscriber executed
+    fire-and-forget via `ctx.waitUntil`. Notification failures are logged and
+    never roll back or lose the stored comment.
+6.  **Decorator** --- Cross-cutting concerns such as the membership TTL cache
+    and comment rate limiting are decorators around the underlying operation,
+    not inline code inside business functions.
+7.  **Template Method / simple asset serving** --- The Mini App HTML is
+    served from `web/` assets (see Mini App frontend above), not rendered from
+    a Python string.
+
+**Single source of truth**
+
+-   Exactly one Telegram Bot API client class; no parallel private helper
+    copies in the Worker.
+-   Exactly one membership/eligibility policy; all routes and admin commands
+    use it.
+-   Exactly one database access layer; dead or duplicated data-access modules
+    must be removed, not kept alongside.
 
 ------------------------------------------------------------------------
 
@@ -646,6 +726,14 @@ At minimum, include tests for:
 Use mocked Telegram API responses for automated tests. Do not require a
 live bot or production Cloudflare account to run the test suite.
 
+### Design and testability
+
+-   All collaborators are injected, so tests construct real objects with
+    fake adapters --- no monkeypatching of module-level globals.
+-   The SQLite test double implements the same D1 adapter contract as the
+    Cloudflare D1 binding.
+-   Each strategy, command and observer has at least one direct unit test.
+
 ------------------------------------------------------------------------
 
 ## 12. Documentation deliverables
@@ -717,6 +805,16 @@ The project is not complete until all of the following are true:
     placing the Telegram bot token in GitHub.
 16. The initial implementation does not require a paid Cloudflare
     service.
+17. Stateful components are classes with injected dependencies; no
+    module-level mutable globals.
+18. Admin commands and API routes are dispatched through command/route
+    registries, not if/elif chains.
+19. There is exactly one Telegram client, one membership policy and
+    one data-access layer; no dead or duplicated modules remain.
+20. All D1 access goes through a single asynchronous adapter contract
+    with no ad-hoc sync/await guards in business code.
+21. The Mini App is served from `web/` assets rather than an inline
+    Python string.
 
 If an acceptance criterion cannot be met because of a Telegram or
 Cloudflare platform limitation, document the exact limitation and

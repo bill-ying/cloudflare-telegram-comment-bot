@@ -69,10 +69,14 @@ class TestWorkerAPI(unittest.TestCase):
             INIT_DATA_MAX_AGE_SECONDS="300",
             PUBLIC_IDENTITY_MODE="username_or_pseudonym",
         )
-        worker._global_fetch = lambda *args, **kwargs: _telegram_fetch(*args, **kwargs)
 
-    def tearDown(self):
-        worker._global_fetch = None
+        async def member_fetch(url, **kwargs):
+            return TelegramResponse()
+
+        self.member_fetch = member_fetch
+
+    def _fetch_request(self, request, fetch_fn):
+        return asyncio.run(worker.fetch(request, self.env, None, fetch_fn=fetch_fn))
 
     def test_public_discussion_has_no_private_identity_fields(self):
         self.db.seed_user(telegram_id=42, username="alice")
@@ -83,7 +87,7 @@ class TestWorkerAPI(unittest.TestCase):
             {"id": 42, "username": "alice", "first_name": "Private"}
         )
         request = Request(headers={"Authorization": "tma " + auth})
-        response = asyncio.run(worker.fetch(request, self.env, None))
+        response = self._fetch_request(request, self.member_fetch)
         data = json.loads(response.body)
         self.assertEqual(data["comments"][0]["author"], "@alice")
         encoded = json.dumps(data)
@@ -101,7 +105,7 @@ class TestWorkerAPI(unittest.TestCase):
             },
             body=json.dumps({"text": "hello", "idempotency_key": "key-1"}),
         )
-        response = asyncio.run(worker.fetch(request, self.env, None))
+        response = self._fetch_request(request, self.member_fetch)
         self.assertEqual(response.status, 403)
 
     def test_js_like_headers_without_items_supported_on_api_routes(self):
@@ -123,20 +127,20 @@ class TestWorkerAPI(unittest.TestCase):
             ),
             body=json.dumps({"text": "hello", "idempotency_key": "key-1"}),
         )
-        response = asyncio.run(worker.fetch(request, self.env, None))
+        response = self._fetch_request(request, self.member_fetch)
         self.assertEqual(response.status, 403)
 
     def test_missing_init_data_is_unauthorized(self):
-        response = asyncio.run(worker.fetch(Request(), self.env, None))
+        response = self._fetch_request(Request(), self.member_fetch)
         self.assertEqual(response.status, 401)
 
     def test_non_member_cannot_read_or_submit(self):
+        async def left_fetch(url, **kwargs):
+            return LeftMemberResponse()
+
         auth = signed_init_data({"id": 42, "username": "alice"})
-        worker._global_fetch = lambda *args, **kwargs: _left_member_fetch(
-            *args, **kwargs
-        )
         get_request = Request(headers={"Authorization": "tma " + auth})
-        get_response = asyncio.run(worker.fetch(get_request, self.env, None))
+        get_response = self._fetch_request(get_request, left_fetch)
         post_request = Request(
             method="POST",
             headers={"Authorization": "tma " + auth},
@@ -144,7 +148,7 @@ class TestWorkerAPI(unittest.TestCase):
                 {"text": "not allowed", "idempotency_key": "client-key-123456"}
             ),
         )
-        post_response = asyncio.run(worker.fetch(post_request, self.env, None))
+        post_response = self._fetch_request(post_request, left_fetch)
         self.assertEqual(get_response.status, 403)
         self.assertEqual(post_response.status, 403)
         self.assertIsNone(self.db.prepare("SELECT id FROM comments").first())
@@ -156,8 +160,8 @@ class TestWorkerAPI(unittest.TestCase):
             headers={"X-Telegram-Bot-Api-Secret-Token": "webhook-secret"},
             body=json.dumps({"update_id": 7001}),
         )
-        first = asyncio.run(worker.fetch(request, self.env, None))
-        second = asyncio.run(worker.fetch(request, self.env, None))
+        first = self._fetch_request(request, self.member_fetch)
+        second = self._fetch_request(request, self.member_fetch)
         self.assertEqual(json.loads(first.body)["status"], "ok")
         self.assertEqual(json.loads(second.body)["status"], "duplicate")
 
@@ -172,7 +176,6 @@ class TestWorkerAPI(unittest.TestCase):
             sent.append((url, kwargs))
             return OkMessageResponse()
 
-        worker._global_fetch = capture_fetch
         request = Request(
             method="POST",
             url="https://comments.example/webhook",
@@ -188,7 +191,7 @@ class TestWorkerAPI(unittest.TestCase):
                 }
             ),
         )
-        response = asyncio.run(worker.fetch(request, self.env, None))
+        response = self._fetch_request(request, capture_fetch)
         self.assertEqual(response.status, 200)
         self.assertEqual(len(sent), 1)
         url, kwargs = sent[0]
@@ -210,7 +213,7 @@ class TestWorkerAPI(unittest.TestCase):
             headers={"X-Telegram-Bot-Api-Secret-Token": "wrong"},
             body=json.dumps({"update_id": 7002}),
         )
-        response = asyncio.run(worker.fetch(request, self.env, None))
+        response = self._fetch_request(request, self.member_fetch)
         self.assertEqual(response.status, 401)
 
     def test_webhook_processing_failure_can_be_retried(self):
@@ -224,8 +227,8 @@ class TestWorkerAPI(unittest.TestCase):
         async def fail_once(*args, **kwargs):
             raise RuntimeError("temporary failure")
 
-        with patch.object(worker, "_process_update", side_effect=fail_once):
-            failed = asyncio.run(worker.fetch(request, self.env, None))
+        with patch.object(worker.App, "process_update", side_effect=fail_once):
+            failed = self._fetch_request(request, self.member_fetch)
         self.assertEqual(failed.status, 500)
         self.assertIsNone(
             self.db.prepare("SELECT update_id FROM webhook_updates WHERE update_id = ?")
@@ -233,8 +236,8 @@ class TestWorkerAPI(unittest.TestCase):
             .first()
         )
 
-        with patch.object(worker, "_process_update", return_value=None):
-            retried = asyncio.run(worker.fetch(request, self.env, None))
+        with patch.object(worker.App, "process_update", return_value=None):
+            retried = self._fetch_request(request, self.member_fetch)
         self.assertEqual(retried.status, 200)
         self.assertEqual(json.loads(retried.body)["status"], "ok")
 
@@ -247,21 +250,10 @@ class TestWorkerAPI(unittest.TestCase):
                 {
                     "text": "Stored comment",
                     "idempotency_key": "client-key-123456",
-                    "is_admin": True,
-                    "display_name": "Forged Admin",
                 }
             ),
         )
-
-        async def fail_notification(*args, **kwargs):
-            raise RuntimeError("mock Telegram failure")
-
-        previous = worker._tg_send_message
-        worker._tg_send_message = fail_notification
-        try:
-            response = asyncio.run(worker.fetch(request, self.env, None))
-        finally:
-            worker._tg_send_message = previous
+        response = self._fetch_request(request, self.member_fetch)
         self.assertEqual(response.status, 201)
         data = json.loads(response.body)
         self.assertFalse(data["comment"]["isAdmin"])

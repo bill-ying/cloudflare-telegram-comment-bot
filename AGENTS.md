@@ -27,23 +27,26 @@ uv run ruff check . && uv run ruff format --check .
 src/
   entry.py            # Cloudflare Workers top-level entrypoint shim
   cloudflare_telegram_comment_bot/
-    worker.py         # Cloudflare Workers fetch handler (entry point)
+    worker.py         # Cloudflare Workers fetch handler (entry point); thin routing only
     config.py         # Environment binding helpers
     auth/
       init_data.py    # Telegram Mini App HMAC-SHA-256 validation
     db/
-      queries.py      # D1 query helpers (sync/awaitable agnostic)
+      adapter.py      # D1 adapter contract (first/all/run/batch) + implementations
     membership/
-      check.py        # Channel membership verification
+      policy.py       # Channel membership policy (Strategy) with TTL cache (Decorator)
     comments/
       service.py      # Comment CRUD, idempotency, moderation
+      factory.py      # Entity factories (internal IDs, public refs, pseudonyms)
     telegram/
-      api.py          # Bot API client (outbound fetch)
+      api.py          # Bot API client (Adapter)
       webhook.py      # Webhook update routing
     admin/
-      commands.py     # Admin bot command handlers
+      commands.py     # Command registry (Command pattern)
+    notifications/
+      events.py       # Domain events (Observer)
 tests/
-  fakes/d1.py         # Real SQLite-backed D1 test double
+  fakes/d1.py         # Real SQLite-backed D1 test double (adapter implementation)
   test_admin.py       # Admin command tests
   test_auth.py        # initData validation tests
   test_comments.py    # Comment service tests
@@ -79,17 +82,29 @@ migrations/
 
 ### Adding a Worker Route
 
-1. Add handler in `worker.py` under `_handle_api` or new path
-2. Use `_extract_init_data` + `validate_init_data` for auth
-3. Use `_tg_get_chat_member` for membership checks
-4. Return `_json_response` or `_error`
+Target (object-oriented):
+1. Add a route handler class in `worker.py` (subclass `ApiRoute`) and register
+   it in the `_route_for` route table.
+2. Handlers receive their collaborators via the `_RouteContext` parameter
+   object (see `worker.py`).
+3. Use `_extract_init_data` + `validate_init_data` from `auth/init_data.py`
+   for auth.
+4. Use the membership policy from `membership/policy.py` for checks.
+5. Return `_json_response` or `_error`.
 
 ### Extending the Mini App
 
-Edit the `_MINI_APP_HTML` string in `worker.py` (or add a `web/index.html`
-and serve it as an asset if it grows). Keep it self-contained — no build step,
-and no external CDN dependencies other than the Telegram Web App SDK
+Edit the HTML/CSS/JS files in `web/` (served as Worker assets from
+`wrangler.jsonc`). Do not embed the Mini App as an inline Python string in
+`worker.py`. A frontend build step is optional and must use free tooling only;
+a build-free static asset setup is fully acceptable. External CDN
+dependencies are not allowed other than the Telegram Web App SDK
 (`https://telegram.org/js/telegram-web-app.js`).
+
+To add a new page or component, create or edit files under `web/` and
+reference them from the Worker's asset serving configuration. The legacy
+inline `_MINI_APP_HTML` string in `worker.py` is deprecated — do not grow
+it; move its content to `web/` when it is next touched.
 
 ## Cloudflare Worker Runtime Notes
 
@@ -105,7 +120,8 @@ and no external CDN dependencies other than the Telegram Web App SDK
   — use `_header_value()` in `worker.py`.
 - D1 bindings are asynchronous — await prepared statement methods. `stmt.all()`
   returns a `D1Result` (`{"results": [...], "success": True, "meta": {...}}`),
-  not a bare list — use `_extract_rows()` from `comments/service.py`.
+  not a bare list — use `rows_to_dicts()` from `db/adapter.py`
+  (imported by `CommentRepository`).
 - Environment bindings are on `env` object (e.g. `env.DB`, `env.TELEGRAM_BOT_TOKEN`)
 - Always run unit tests before deploying
 
@@ -131,3 +147,41 @@ and no external CDN dependencies other than the Telegram Web App SDK
 - [ ] User content escaped in Mini App (no innerHTML with user text)
 - [ ] Rate limiting on comment creation (enforced via DB + idempotency)
 - [ ] Comments locked/disabled state checked before creation
+
+## Object-Oriented Design Rules (target architecture)
+
+The project must be object-oriented. Module-level free functions are
+acceptable only for pure, stateless helpers; stateful or polymorphic
+behavior must live in classes with explicit dependencies. Any deviation
+must be documented with a reason.
+
+Required GoF patterns:
+
+1. **Adapter** — one asynchronous D1 contract (`first`, `all`, `run`,
+   `batch`) with two implementations: the Cloudflare D1 binding and the
+   SQLite test double. No ad-hoc awaitable-or-sync guards (`_value`,
+   `resolve`, `_await_value`) in business code.
+2. **Command** — admin bot commands and Mini App API routes are command
+   or route registry objects, not if/elif dispatch chains.
+3. **Strategy** — pluggable policies: public identity/display-name
+   selection, moderation actions (`hide`/`restore`), and membership
+   eligibility (which `getChatMember` statuses may participate).
+4. **Factory** — entity creation (internal IDs, public refs,
+   pseudonyms, idempotency-key scoping) centralized in factories.
+5. **Observer** — comment creation publishes a domain event; admin
+   notification is a fire-and-forget subscriber (failures logged,
+   never lose the stored comment).
+6. **Decorator** — cross-cutting concerns (membership TTL cache,
+   comment rate limiting) as decorators, not inline.
+
+Rules:
+
+- Never use module-level mutable globals (`_global_fetch`, `_cache`,
+  `_local_connection`) in production code.
+- Tests must construct real objects with fake adapters; no monkeypatching
+  of module globals.
+- Exactly one Telegram client, one membership policy, and one
+  data-access layer; remove dead or duplicated modules when refactoring.
+
+Note: the current code predates these rules; it must be migrated when it
+is next touched.
