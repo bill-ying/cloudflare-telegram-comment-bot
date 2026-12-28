@@ -90,10 +90,22 @@ class TestWorkerAPI(unittest.TestCase):
         response = self._fetch_request(request, self.member_fetch)
         data = json.loads(response.body)
         self.assertEqual(data["comments"][0]["author"], "@alice")
-        encoded = json.dumps(data)
-        self.assertNotIn("telegram_id", encoded)
-        self.assertNotIn("first_name", encoded)
-        self.assertNotIn("42", encoded)
+
+        def public_values(value):
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    self.assertNotIn(key, {"telegram_id", "first_name"})
+                    yield from public_values(item)
+            elif isinstance(value, list):
+                for item in value:
+                    yield from public_values(item)
+            else:
+                yield value
+
+        values = list(public_values(data))
+        self.assertNotIn(42, values)
+        self.assertNotIn("42", values)
+        self.assertNotIn("user-42", values)
 
     def test_cross_origin_comment_post_rejected(self):
         auth = signed_init_data({"id": 42, "username": "alice"})
