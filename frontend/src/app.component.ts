@@ -53,6 +53,19 @@ import { CommentItem, DiscussionStore } from './discussion.store';
               }
             </article>
           }
+          @if (store.replyTarget()?.ref === comment.ref) {
+            <div class="reply-composer">
+              <textarea [attr.aria-label]="'Reply to ' + comment.author" [placeholder]="placeholder" maxlength="1000"
+                [value]="store.draft()" [disabled]="store.locked() || !store.enabled()"
+                (input)="draftChanged($event)" (keydown.enter)="enterToSend($event)"></textarea>
+              <div class="reply-actions">
+                <span class="countdown">{{ store.draft().length }}/1000</span>
+                <button class="secondary" type="button" (click)="store.cancelReply()">Cancel</button>
+                <button class="primary" type="button" [disabled]="store.sending() || store.locked() || !store.enabled()"
+                  (click)="store.send()">{{ store.sending() ? 'Sending…' : 'Reply' }}</button>
+              </div>
+            </div>
+          }
         </article>
       } @empty {
         @if (!store.loading() && !store.locked() && store.enabled()) {
@@ -64,14 +77,16 @@ import { CommentItem, DiscussionStore } from './discussion.store';
       } @else if (!store.enabled()) {
         <div class="lock">Comments are disabled for this post.</div>
       }
-      <div class="row">
-        <textarea aria-label="Write a comment" [placeholder]="placeholder" maxlength="1000"
-          [value]="store.draft()" [disabled]="store.locked() || !store.enabled()"
-          (input)="draftChanged($event)" (keydown.enter)="enterToSend($event)"></textarea>
-        <button class="primary" type="button" [disabled]="store.sending() || store.locked() || !store.enabled()"
-          (click)="store.send()">{{ store.sending() ? 'Sending…' : 'Send' }}</button>
-      </div>
-      <div class="countdown">{{ store.draft().length }}/1000</div>
+      @if (!store.replyTarget()) {
+        <div class="row">
+          <textarea aria-label="Write a comment" placeholder="Write a comment…" maxlength="1000"
+            [value]="store.draft()" [disabled]="store.locked() || !store.enabled()"
+            (input)="draftChanged($event)" (keydown.enter)="enterToSend($event)"></textarea>
+          <button class="primary" type="button" [disabled]="store.sending() || store.locked() || !store.enabled()"
+            (click)="store.send()">{{ store.sending() ? 'Sending…' : 'Send' }}</button>
+        </div>
+        <div class="countdown">{{ store.draft().length }}/1000</div>
+      }
       @if (store.hasMore()) {
         <button class="secondary load-more" type="button" [disabled]="store.loading()"
           (click)="store.load()">{{ store.loading() ? 'Loading…' : 'Load more' }}</button>

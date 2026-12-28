@@ -16,6 +16,10 @@ main { padding: 8px; max-height: calc(100vh - 52px); overflow: auto; }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 6px; }
 .tombstone { color: #8e8e93; font-style: italic; }
 .reply { margin: 8px 0 0 14px; border-left: 2px solid #e5e5ea; }
+.reply-composer { margin: 10px 0 2px 14px; padding: 8px; background: #f7faff; border: 1px solid #c6ddf5; border-radius: 8px; }
+.reply-composer textarea { width: 100%; min-height: 64px; }
+.reply-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.reply-actions .countdown { margin-right: auto; }
 .secondary { background: transparent; border: 1px solid #c6c6ce; border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 12px; }
 .admin { background: #ffe9e9; color: #d93025; border: 1px solid #f2c7c7; border-radius: 8px; padding: 4px 10px; font-size: 12px; cursor: pointer; margin-left: 4px; }
 .row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
