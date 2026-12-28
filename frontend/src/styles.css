@@ -20,7 +20,10 @@ main { padding: 8px; max-height: calc(100vh - 52px); overflow: auto; }
 .admin { background: #ffe9e9; color: #d93025; border: 1px solid #f2c7c7; border-radius: 8px; padding: 4px 10px; font-size: 12px; cursor: pointer; margin-left: 4px; }
 .row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 textarea { flex: 1; min-width: 0; min-height: 52px; border: 1px solid #c6c6ce; border-radius: 8px; padding: 8px; font: inherit; resize: vertical; }
-.primary { background: #0066cc; color: #fff; border: none; border-radius: 8px; padding: 8px 14px; font-weight: 700; cursor: pointer; }
+.primary { min-height: 44px; background: #0066cc; color: #fff; border: 1px solid #005ab5; border-radius: 10px; padding: 0 18px; font: inherit; font-weight: 700; box-shadow: 0 2px 4px rgb(0 48 100 / 22%); cursor: pointer; transition: background-color .15s ease, box-shadow .15s ease, transform .08s ease; }
+.primary:hover:not(:disabled) { background: #0057ad; box-shadow: 0 3px 7px rgb(0 48 100 / 28%); }
+.primary:active:not(:disabled) { background: #004b96; box-shadow: 0 1px 2px rgb(0 48 100 / 22%); transform: translateY(1px); }
+.primary:focus-visible { outline: 3px solid #8fc5ff; outline-offset: 2px; }
 .primary:disabled, .secondary:disabled { opacity: .5; cursor: not-allowed; }
 .error { color: #d93025; background: #fdecec; border: 1px solid #f2c7c7; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
 .empty, .lock { color: #6b6b77; text-align: center; padding: 16px 0; }
