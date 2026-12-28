@@ -28,6 +28,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      - name: Install Angular dependencies
+        run: npm --prefix frontend install --no-audit --no-fund
+      - name: Build Angular Mini App
+        run: npm --prefix frontend run build
       - name: Install project tooling
         run: uv sync --group dev
 

@@ -1,6 +1,6 @@
 # Telegram Channel Comments
 
-A pseudonymous comment and reply system for posts in a private Telegram broadcast channel. Python Worker routes serve the Mini App and JSON API; D1 stores comments and identity mappings; a bot webhook handles private administrator commands.
+A pseudonymous comment and reply system for posts in a private Telegram broadcast channel. An Angular Mini App uses NgRx SignalStore for browser state; Python Worker routes serve its static assets and JSON API; D1 stores comments and identity mappings; a bot webhook handles private administrator commands.
 
 ## Architecture and constraints
 
@@ -10,13 +10,13 @@ A pseudonymous comment and reply system for posts in a private Telegram broadcas
 - Telegram Mini App data is HMAC-validated on every API request, and membership is checked with Telegram `getChatMember` on every discussion read or write.
 - The `Comment removed by admin` tombstone hides content while preserving reply links. Moderators can restore the original comment.
 - D1 records only the numeric Telegram ID, current username and a generated stable pseudonym. Public APIs return neither Telegram IDs nor names, phone numbers or photos.
-- The Telegram-provided Web App SDK is loaded from `telegram.org` so the Mini App can obtain its signed launch data. Application assets otherwise have no build step or third-party package dependencies.
+- The Telegram-provided Web App SDK is loaded from `telegram.org` so the Mini App can obtain its signed launch data. Angular is built into `frontend/dist/comments-mini-app/browser/` before Wrangler deploys static assets.
 
 Python Workers run in Pyodide/WebAssembly. D1 methods are asynchronous and the application awaits them. The Worker uses the `python_workers` compatibility flag and the `WorkerEntrypoint` API required by Cloudflare. [Python Workers docs](https://developers.cloudflare.com/workers/languages/python/), [Python D1 example](https://developers.cloudflare.com/d1/examples/query-d1-from-python-workers/).
 
 ## Requirements
 
-- Python 3.13, `uv`, and Node.js (required by `pywrangler`).
+- Python 3.13, `uv`, and Node.js with npm (for the Angular build and `pywrangler`).
 - A Cloudflare account on Workers Free and a D1 database.
 - A Telegram bot and a private channel where the bot has administrator rights.
 - A GitHub repository for CI and manual deployment.
@@ -47,10 +47,13 @@ Update the D1 `database_id` (if using a new database) and non-secret defaults in
 
 `migrations/0001_init.sql` creates users, posts, comments, webhook update idempotency and config tables. `0002_rate_limits_and_post_uniqueness.sql` adds a unique channel/message association and the D1-backed comment creation throttle. The database keeps hidden comment bodies for possible restoration; posts/users are not automatically purged. To delete data, take a backup and use a reviewed, explicit SQL migration.
 
-For production, apply migrations separately before deploying code that depends on them:
+For production, apply migrations separately before deploying code that depends on them. Build the Mini App before deploying:
 
 ```bash
+npm --prefix frontend install
+npm --prefix frontend run build
 uv run pywrangler d1 migrations apply telegram-comments --remote
+uv run pywrangler deploy
 ```
 
 Review the migration and target database in the command output first. The GitHub deployment workflow does not apply migrations.
