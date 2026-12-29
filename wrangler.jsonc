@@ -27,5 +27,32 @@
 		"binding": "ASSETS",
 		"not_found_handling": "single-page-application",
 		"run_worker_first": ["/api/*", "/webhook", "/health"]
+	},
+	"env": {
+		"production": {
+			"name": "cloudflare-telegram-comment-bot-production",
+			"workers_dev": true,
+			"vars": {
+				"ADMIN_DISPLAY_NAME": "Channel Admin",
+				"PUBLIC_IDENTITY_MODE": "username_or_pseudonym",
+				"MAX_COMMENT_LENGTH": "1000",
+				"INIT_DATA_MAX_AGE_SECONDS": "300",
+				"MINI_APP_SHORT_NAME": "comments"
+			},
+			"d1_databases": [
+				{
+					"binding": "DB",
+					"database_name": "telegram-comments-production",
+					"database_id": "71375086-800b-403b-942c-ad16c4f42453",
+					"migrations_dir": "migrations"
+				}
+			],
+			"assets": {
+				"directory": "frontend/dist/comments-mini-app/browser/",
+				"binding": "ASSETS",
+				"not_found_handling": "single-page-application",
+				"run_worker_first": ["/api/*", "/webhook", "/health"]
+			}
+		}
 	}
 }

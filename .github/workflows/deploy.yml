@@ -2,6 +2,15 @@ name: Deploy Python Worker
 
 on:
   workflow_dispatch:
+    inputs:
+      deployment_target:
+        description: Worker environment to deploy
+        type: choice
+        options:
+          - test
+          - production
+        default: test
+        required: true
 
 permissions:
   contents: read
@@ -11,7 +20,7 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: test
+    environment: ${{ inputs.deployment_target }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -31,8 +40,15 @@ jobs:
           ci_sha="$(gh run list --workflow ci.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha')"
           test "$ci_sha" = "$GITHUB_SHA"
       - run: uv sync --group dev
-      - name: Deploy Worker
+      - name: Deploy test Worker
+        if: inputs.deployment_target == 'test'
         run: uv run pywrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Deploy production Worker
+        if: inputs.deployment_target == 'production'
+        run: uv run pywrangler deploy --env production
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
