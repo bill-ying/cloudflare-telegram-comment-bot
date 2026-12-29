@@ -58,11 +58,15 @@ class CommentEventBus:
                 return
             except Exception:
                 notification.close()
-                logger.exception("Could not schedule comment notification with waitUntil")
+                logger.exception(
+                    "Could not schedule comment notification with waitUntil"
+                )
         try:
             asyncio.get_running_loop().create_task(_notify())
         except RuntimeError:
-            logger.error("Could not schedule comment notification: no running event loop")
+            logger.error(
+                "Could not schedule comment notification: no running event loop"
+            )
 
 
 class AdminCommentNotifier:

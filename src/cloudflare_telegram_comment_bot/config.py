@@ -117,5 +117,7 @@ class Config:
 
     @property
     def mini_app_short_name(self) -> str | None:
-        return self.get("MINI_APP_SHORT_NAME", self.DEFAULTS["MINI_APP_SHORT_NAME"])
+        return self.get(
+            "MINI_APP_SHORT_NAME", self.DEFAULTS["MINI_APP_SHORT_NAME"]
+        )
 
