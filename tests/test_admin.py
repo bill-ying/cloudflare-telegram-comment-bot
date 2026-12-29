@@ -7,7 +7,7 @@ import json
 import unittest
 from types import SimpleNamespace
 
-from cloudflare_telegram_comment_bot.admin.commands import handle_admin_command
+from cloudflare_telegram_comment_bot.worker import App
 from tests.fakes.d1 import SqliteD1
 
 
@@ -37,10 +37,12 @@ class TestAdminCommands(unittest.TestCase):
 
         self.fetch = fake_fetch
 
+    def dispatch(self, command, args, user_id):
+        app = App(self.env, fetch_fn=self.fetch)
+        asyncio.run(app.dispatch_admin_command(command, args, user_id))
+
     def test_non_admin_cannot_lock_a_post(self):
-        asyncio.run(
-            handle_admin_command("/lock", "adminpost1", 42, self.env, self.fetch)
-        )
+        self.dispatch("/lock", "adminpost1", 42)
         post = (
             self.db.prepare("SELECT locked FROM posts WHERE id = ?")
             .bind(self.post_id)
@@ -50,7 +52,7 @@ class TestAdminCommands(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
     def test_admin_attach_associates_configured_channel_message(self):
-        asyncio.run(handle_admin_command("/attach", "55", 99, self.env, self.fetch))
+        self.dispatch("/attach", "55", 99)
         post = (
             self.db.prepare(
                 "SELECT channel_id, message_id, ref FROM posts WHERE channel_id = ? AND message_id = ?"
@@ -71,7 +73,7 @@ class TestAdminCommands(unittest.TestCase):
         self.db.seed_comment(
             self.post_id, author, "Hello admin", "@alice", "commentref1"
         )
-        asyncio.run(handle_admin_command("/comments", "", 99, self.env, self.fetch))
+        self.dispatch("/comments", "", 99)
         self.assertEqual(len(self.calls), 1)
         body = json.loads(self.calls[0][1]["body"])
         self.assertIn("commentref1", body["text"])

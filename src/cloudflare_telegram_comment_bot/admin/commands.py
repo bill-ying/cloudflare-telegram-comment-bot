@@ -14,7 +14,6 @@ from ..comments.factory import EntityFactory
 from ..comments.repository import CommentRepository
 from ..comments.service import CommentService
 from ..config import Config
-from ..db.adapter import D1Database
 from ..telegram.api import TelegramClient
 
 START_MESSAGE = "Open the Comments button on a channel post to join its discussion."
@@ -326,28 +325,3 @@ def build_registry() -> AdminCommandRegistry:
             StatsCommand(),
         ]
     )
-
-
-async def handle_admin_command(
-    cmd: str,
-    rest: str,
-    user_id: int,
-    env,
-    fetch_fn,
-    db: D1Database | None = None,
-) -> None:
-    """Compatibility entry point: build dependencies and dispatch."""
-    config = Config(env)
-    token = config.bot_token
-    if not token:
-        return
-    if db is None:
-        raw = getattr(env, "DB", None)
-        if raw is None:
-            return
-        db = D1Database(raw)
-    repo = CommentRepository(db)
-    service = CommentService(repo)
-    telegram = TelegramClient(fetch_fn, token)
-    ctx = AdminContext(config, repo, service, telegram, int(user_id), rest)
-    await build_registry().dispatch(cmd, ctx)

@@ -70,12 +70,6 @@ class CommentRepository:
             int(channel_id),
         )
 
-    async def resolve_post_by_id(self, post_id: str) -> dict | None:
-        return await self._db.first(
-            "SELECT id, ref, channel_id, message_id, title, comment_enabled, locked, created_at FROM posts WHERE id = ?",
-            str(post_id),
-        )
-
     async def find_post_by_message_id(
         self, channel_id: int, message_id: int
     ) -> dict | None:
@@ -146,12 +140,6 @@ class CommentRepository:
         return await self._db.first(
             f"SELECT {_COMMENT_COLS} FROM comments c WHERE c.post_id = ? AND c.public_ref = ?",
             str(post_id),
-            str(public_ref),
-        )
-
-    async def find_comment_by_public_ref(self, public_ref: str) -> dict | None:
-        return await self._db.first(
-            f"SELECT {_COMMENT_COLS} FROM comments c WHERE c.public_ref = ?",
             str(public_ref),
         )
 

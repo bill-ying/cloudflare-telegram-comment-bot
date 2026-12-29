@@ -26,7 +26,7 @@ No paid service is required. Cloudflare and Telegram quotas still apply.
 ## Telegram setup
 
 1. Create a Telegram bot. Keep its token private.
-2. Add the bot as an administrator of the private broadcast channel. It needs permission to edit channel messages for `/attach`; channel post updates can be enabled if you later add automatic association.
+2. Add the bot as an administrator of the private broadcast channel. It needs permission to edit channel messages for `/attach`. Incoming `channel_post` and `edited_channel_post` updates for the configured channel automatically register or update post titles in D1.
 3. Find the channel ID and the owner’s numeric Telegram user ID using a trusted Telegram ID utility or the bot’s controlled update logs. Do not put either value in browser code.
 4. Record the bot username and configure a Mini App short name with BotFather. After the Worker’s first deployment, set its URL to `https://<worker-name>.<workers-subdomain>.workers.dev/app`. The app short name is used to make channel Comment buttons open the right Mini App with an opaque `startapp` value.
 
@@ -45,12 +45,12 @@ Update the D1 `database_id` (if using a new database) and non-secret defaults in
 
 ## Database migrations
 
-`migrations/0001_init.sql` creates users, posts, comments, webhook update idempotency and config tables. `0002_rate_limits_and_post_uniqueness.sql` adds a unique channel/message association and the D1-backed comment creation throttle. The database keeps hidden comment bodies for possible restoration; posts/users are not automatically purged. To delete data, take a backup and use a reviewed, explicit SQL migration.
+`migrations/0001_init.sql` creates users, posts, comments, webhook update idempotency and config tables. `0002_rate_limits_and_post_uniqueness.sql` adds a unique channel/message association and the D1-backed comment creation throttle. `0003_remove_redundant_indexes.sql` removes explicit indexes already covered by unique constraints and an unused username index. The database keeps hidden comment bodies for possible restoration; posts/users are not automatically purged. To delete data, take a backup and use a reviewed, explicit SQL migration.
 
 For production, apply migrations separately before deploying code that depends on them. Build the Mini App before deploying:
 
 ```bash
-npm --prefix frontend install
+npm --prefix frontend ci
 npm --prefix frontend run build
 uv run pywrangler d1 migrations apply telegram-comments --remote
 uv run pywrangler deploy
@@ -139,7 +139,7 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
-Tests use the repository’s SQLite-backed D1 fake and mocked Telegram requests. They do not contact a live bot, Cloudflare account, or production database. CI installs tooling without production secrets and applies every SQL migration to an in-memory SQLite database.
+Tests use the repository’s SQLite-backed D1 fake and mocked Telegram requests. They do not contact a live bot, Cloudflare account, or production database. CI builds the Angular frontend (`frontend/`), runs lint/format checks and unit tests without production secrets, applies every SQL migration to an in-memory SQLite database, and validates the Wrangler config with `pywrangler deploy --dry-run`.
 
 ## CI and deployment
 

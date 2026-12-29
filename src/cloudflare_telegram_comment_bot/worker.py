@@ -137,7 +137,7 @@ from .comments.repository import CommentRepository  # noqa: E402
 from .comments.service import CommentService, comment_public_view  # noqa: E402
 from .config import Config  # noqa: E402
 from .db.adapter import D1Database  # noqa: E402
-from .membership.policy import BotApiMembershipPolicy, CachedMembershipPolicy  # noqa: E402
+from .membership.policy import BotApiMembershipPolicy  # noqa: E402
 from .notifications.events import AdminCommentNotifier, CommentCreated, CommentEventBus  # noqa: E402
 from .telegram.api import TelegramClient  # noqa: E402
 
@@ -158,8 +158,9 @@ class App:
         token = self.config.bot_token
         if token is not None and self.fetch_fn is not None:
             self.telegram = TelegramClient(self.fetch_fn, token)
-            policy = BotApiMembershipPolicy()
-            self.membership = CachedMembershipPolicy(policy, ttl=60)
+            # WorkerEntrypoint instances are invocation-scoped, so an
+            # in-memory TTL decorator would be discarded after this request.
+            self.membership = BotApiMembershipPolicy()
         else:
             self.telegram = None
             self.membership = None
@@ -294,14 +295,22 @@ class App:
         return _error("not found", status=404)
 
     async def _serve_app(self, request) -> _Response:
-        """Serve the Mini App from the assets binding (web/index.html)."""
+        """Serve the Mini App from the assets binding (frontend/dist/comments-mini-app/browser/).
+
+        In production, Wrangler routes /app directly to static assets via
+        ``run_worker_first``; this fallback is used when requests reach the Worker.
+        """
         assets = getattr(self.env, "ASSETS", None)
         if assets is None:
             return _error("Mini App assets not configured", status=503)
         resp = await assets.fetch(request)
         text = await resp.text()
         content_type = resp.headers.get("content-type") or "text/html; charset=utf-8"
-        return _Response(body=text, status=200, headers={"Content-Type": content_type})
+        return _Response(
+            body=text,
+            status=getattr(resp, "status", 200),
+            headers={"Content-Type": content_type},
+        )
 
     async def _handle_api(self, request, url: str) -> _Response:
         query = _url_query(url)
@@ -397,7 +406,13 @@ class DiscussionGetRoute(ApiRoute):
         post = await app.service.resolve_post(channel_id, ref)
         if post is None:
             return _error("discussion not found", status=404)
-        limit = min(int(query.get("limit", "50") or 50), 200)
+        try:
+            limit = int(query.get("limit", "50") or "50")
+        except ValueError:
+            return _error("limit must be an integer", status=400)
+        if limit < 1:
+            return _error("limit must be greater than zero", status=400)
+        limit = min(limit, 200)
         before_raw = query.get("before")
         before = None
         before_ref = None
@@ -587,14 +602,16 @@ class AdminLockRoute(ApiRoute):
         return _json_response({"postRef": post["ref"], "locked": bool(locked)})
 
 
+_API_ROUTES = (
+    DiscussionGetRoute,
+    DiscussionPostRoute,
+    ModerateRoute,
+    AdminLockRoute,
+)
+
+
 def _route_for(method: str, path: str):
-    routes = [
-        DiscussionGetRoute,
-        DiscussionPostRoute,
-        ModerateRoute,
-        AdminLockRoute,
-    ]
-    for route in routes:
+    for route in _API_ROUTES:
         if route.method == method and route.path == path:
             return route
     return None

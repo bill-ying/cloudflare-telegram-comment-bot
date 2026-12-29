@@ -12,7 +12,7 @@ the initial release)
 
 ------------------------------------------------------------------------
 
-## 1. Instructions to the coding agent
+## 1. Implementation instructions
 
 You are working in an existing GitHub repository named
 `cloudflare-telegram-comment-bot`.
@@ -292,10 +292,10 @@ Cloudflare runtime constraints require a documented adjustment.
 ### Mini App frontend
 
 -   A lightweight HTML/CSS/JavaScript Telegram Mini App.
--   Keep the frontend in `web/` as separate HTML, CSS and JavaScript
-    files and serve them as static assets from the same Worker (for
-    example via Wrangler assets), or use another Cloudflare free-tier
-    static hosting option only if needed.
+-   Keep the frontend in `frontend/` (Angular Mini App built to
+    `frontend/dist/comments-mini-app/browser/`) and serve the built static
+    assets from the same Worker (via Wrangler assets), or use another
+    Cloudflare free-tier static hosting option only if needed.
 -   Do not embed the Mini App HTML as an inline Python string in
     source code.
 -   A frontend build step is optional. If one is used it must run on
@@ -327,7 +327,8 @@ Adapt to the existing repository rather than forcing these exact names:
 -   `src/db/` --- the D1 adapter contract and its implementations.
 -   `src/notifications/` --- domain events and subscribers (Observer); may
     live under `comments/` until separated.
--   `web/` --- Mini App HTML, CSS and JavaScript served as assets.
+-   `frontend/` --- Angular Mini App built to
+    `frontend/dist/comments-mini-app/browser/` and served as static assets.
 -   `migrations/` --- D1 SQL migrations.
 -   `tests/` --- automated tests.
 -   `.github/workflows/` --- CI and deployment workflows.
@@ -381,9 +382,9 @@ reason:
 6.  **Decorator** --- Cross-cutting concerns such as the membership TTL cache
     and comment rate limiting are decorators around the underlying operation,
     not inline code inside business functions.
-7.  **Template Method / simple asset serving** --- The Mini App HTML is
-    served from `web/` assets (see Mini App frontend above), not rendered from
-    a Python string.
+7.  **Template Method / simple asset serving** --- The Mini App is served
+    from `frontend/` built static assets (see Mini App frontend above), not
+    rendered from a Python string.
 
 **Single source of truth**
 
@@ -742,8 +743,8 @@ Update or create:
 
 -   `README.md` --- Overview, architecture, setup, usage, privacy model,
     deployment.
--   `AGENTS.md` --- Persistent instructions for Codex/Claude Code, if
-    not already present.
+-   `AGENTS.md` --- Persistent project instructions, if not already
+    present.
 -   `.env.example` or `.dev.vars.example` --- Placeholders only, no real
     secrets.
 -   `.gitignore` --- Exclude local secrets, generated files and caches.
@@ -813,8 +814,8 @@ The project is not complete until all of the following are true:
     one data-access layer; no dead or duplicated modules remain.
 20. All D1 access goes through a single asynchronous adapter contract
     with no ad-hoc sync/await guards in business code.
-21. The Mini App is served from `web/` assets rather than an inline
-    Python string.
+21. The Mini App is served from `frontend/` built static assets rather than
+    an inline Python string.
 
 If an acceptance criterion cannot be met because of a Telegram or
 Cloudflare platform limitation, document the exact limitation and

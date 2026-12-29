@@ -19,17 +19,13 @@ class Config:
     for local development.  All values are read-only properties.
     """
 
-    DEFAULTS: dict[str, str | int] = {
+    DEFAULTS: dict[str, str] = {
         "ADMIN_DISPLAY_NAME": "Channel Admin",
         "PUBLIC_IDENTITY_MODE": "username_or_pseudonym",
         "MAX_COMMENT_LENGTH": "1000",
         "INIT_DATA_MAX_AGE_SECONDS": "300",
         "MINI_APP_SHORT_NAME": "comments",
     }
-
-    # Telegram chat member statuses eligible for discussion access
-    # (spec section 2.3): creator, administrator, member, restricted.
-    ELIGIBLE_STATUSES = {"creator", "administrator", "member", "restricted"}
 
     def __init__(self, env: Any = None) -> None:
         self._env = env
@@ -51,7 +47,8 @@ class Config:
         return value
 
     def get(self, key: str, default: str | None = None) -> str | None:
-        return self._read(key) if self._read(key) is not None else default
+        value = self._read(key)
+        return value if value is not None else default
 
     def int(self, key: str, default: int) -> int:
         raw = self.get(key)
@@ -122,33 +119,3 @@ class Config:
     def mini_app_short_name(self) -> str | None:
         return self.get("MINI_APP_SHORT_NAME", self.DEFAULTS["MINI_APP_SHORT_NAME"])
 
-
-# Backwards-compatible module-level helpers used during the migration.
-# Prefer :class:`Config`; these delegates keep old call sites working.
-def env_str(env: Any, key: str, default: str | None = None) -> str | None:
-    if env is not None:
-        value = getattr(env, key, None)
-        if value is not None:
-            return str(value)
-    return os.environ.get(key, default)
-
-
-def env_int(env: Any, key: str, default: int) -> int:
-    raw = env_str(env, key, None)
-    if raw is None:
-        return default
-    try:
-        return int(raw)
-    except (TypeError, ValueError):
-        return default
-
-
-def env_bool(env: Any, key: str, default: bool = False) -> bool:
-    raw = env_str(env, key, None)
-    if raw is None:
-        return default
-    return raw.strip().lower() in {"1", "true", "yes", "on"}
-
-
-def admin_display_name(env: Any = None) -> str:
-    return Config(env).admin_display_name

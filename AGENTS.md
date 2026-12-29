@@ -1,4 +1,4 @@
-# AGENTS.md — Persistent Instructions for Codex/Claude Code
+# AGENTS.md — Persistent Project Instructions
 
 ## Project Overview
 
@@ -19,6 +19,9 @@ uv run pywrangler dev
 
 # Lint/format
 uv run ruff check . && uv run ruff format --check .
+
+# Build the Angular Mini App
+npm --prefix frontend ci && npm --prefix frontend run build
 ```
 
 ## File Structure
@@ -28,7 +31,8 @@ src/
   entry.py            # Cloudflare Workers top-level entrypoint shim
   cloudflare_telegram_comment_bot/
     worker.py         # Cloudflare Workers fetch handler (entry point); thin routing only
-    config.py         # Environment binding helpers
+    config.py         # Typed environment binding wrapper
+    identity.py       # Public display-identity strategies (Strategy)
     auth/
       init_data.py    # Telegram Mini App HMAC-SHA-256 validation
     db/
@@ -36,24 +40,32 @@ src/
     membership/
       policy.py       # Channel membership policy (Strategy) with TTL cache (Decorator)
     comments/
+      repository.py   # D1 SQL access layer
       service.py      # Comment CRUD, idempotency, moderation
       factory.py      # Entity factories (internal IDs, public refs, pseudonyms)
     telegram/
       api.py          # Bot API client (Adapter)
-      webhook.py      # Webhook update routing
     admin/
       commands.py     # Command registry (Command pattern)
     notifications/
       events.py       # Domain events (Observer)
+frontend/             # Angular Mini App (NgRx SignalStore); built to frontend/dist/comments-mini-app/browser/
 tests/
   fakes/d1.py         # Real SQLite-backed D1 test double (adapter implementation)
+  test_adapter.py     # D1Database adapter and row helper tests
   test_admin.py       # Admin command tests
+  test_admin_registry.py # Admin command registry tests
   test_auth.py        # initData validation tests
   test_comments.py    # Comment service tests
+  test_config.py      # Config binding tests
+  test_identity.py    # Identity strategy tests
+  test_membership.py  # Membership policy and cache tests
+  test_notifications.py # Event bus and admin notifier tests
   test_worker.py      # Worker HTTP/webhook/API tests
 migrations/
   0001_init.sql
   0002_rate_limits_and_post_uniqueness.sql
+  0003_remove_redundant_indexes.sql
 ```
 
 ## Development Rules
@@ -68,9 +80,9 @@ migrations/
 7. **Opaque public references only** — never expose internal DB IDs or Telegram
    user IDs in URLs, API responses, or client-side code
 8. **Constant-time comparison** for webhook secret and HMAC validation
-8. **Use `secrets.token_urlsafe()`** for all public-facing IDs
-9. **Idempotency keys** for all comment creation to prevent double-submits
-10. **Notification failures must not lose comments** — use fire-and-forget patterns
+9. **Use `secrets.token_urlsafe()`** for all public-facing IDs
+10. **Idempotency keys** for all comment creation to prevent double-submits
+11. **Notification failures must not lose comments** — use fire-and-forget patterns
 
 ## Common Tasks
 
@@ -94,17 +106,13 @@ Target (object-oriented):
 
 ### Extending the Mini App
 
-Edit the HTML/CSS/JS files in `web/` (served as Worker assets from
+Edit the Angular app in `frontend/src/` and build it with
+`npm --prefix frontend run build` (outputs to
+`frontend/dist/comments-mini-app/browser/`, served as Worker static assets from
 `wrangler.jsonc`). Do not embed the Mini App as an inline Python string in
-`worker.py`. A frontend build step is optional and must use free tooling only;
-a build-free static asset setup is fully acceptable. External CDN
+`worker.py`. Any frontend build step must use free tooling only. External CDN
 dependencies are not allowed other than the Telegram Web App SDK
 (`https://telegram.org/js/telegram-web-app.js`).
-
-To add a new page or component, create or edit files under `web/` and
-reference them from the Worker's asset serving configuration. The legacy
-inline `_MINI_APP_HTML` string in `worker.py` is deprecated — do not grow
-it; move its content to `web/` when it is next touched.
 
 ## Cloudflare Worker Runtime Notes
 
@@ -172,7 +180,9 @@ Required GoF patterns:
    notification is a fire-and-forget subscriber (failures logged,
    never lose the stored comment).
 6. **Decorator** — cross-cutting concerns (membership TTL cache,
-   comment rate limiting) as decorators, not inline.
+   comment rate limiting) as decorators, not inline. Do not wire an
+   in-memory membership cache into the request-scoped Worker composition
+   root; it is discarded after every invocation.
 
 Rules:
 
@@ -182,6 +192,3 @@ Rules:
   of module globals.
 - Exactly one Telegram client, one membership policy, and one
   data-access layer; remove dead or duplicated modules when refactoring.
-
-Note: the current code predates these rules; it must be migrated when it
-is next touched.

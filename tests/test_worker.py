@@ -146,6 +146,34 @@ class TestWorkerAPI(unittest.TestCase):
         response = self._fetch_request(Request(), self.member_fetch)
         self.assertEqual(response.status, 401)
 
+    def test_invalid_discussion_limit_returns_400(self):
+        auth = signed_init_data({"id": 42, "username": "alice"})
+        request = Request(
+            url="https://comments.example/api/discussion?ref=opaque-post&limit=many",
+            headers={"Authorization": "tma " + auth},
+        )
+        response = self._fetch_request(request, self.member_fetch)
+        self.assertEqual(response.status, 400)
+
+    def test_static_asset_response_status_is_preserved(self):
+        class StaticResponse:
+            status = 404
+            headers = {"content-type": "text/plain"}
+
+            async def text(self):
+                return "not found"
+
+        class Assets:
+            async def fetch(self, request):
+                return StaticResponse()
+
+        self.env.ASSETS = Assets()
+        response = self._fetch_request(
+            Request(url="https://comments.example/app"), self.member_fetch
+        )
+        self.assertEqual(response.status, 404)
+        self.assertEqual(response.body, "not found")
+
     def test_non_member_cannot_read_or_submit(self):
         async def left_fetch(url, **kwargs):
             return LeftMemberResponse()
@@ -272,14 +300,6 @@ class TestWorkerAPI(unittest.TestCase):
         self.assertEqual(data["comment"]["author"], "@alice")
         row = self.db.prepare("SELECT text FROM comments").first()
         self.assertEqual(row["text"], "Stored comment")
-
-
-async def _telegram_fetch(*args, **kwargs):
-    return TelegramResponse()
-
-
-async def _left_member_fetch(*args, **kwargs):
-    return LeftMemberResponse()
 
 
 if __name__ == "__main__":

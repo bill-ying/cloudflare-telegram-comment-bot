@@ -26,7 +26,7 @@ def row_to_dict(row: Any) -> dict | None:
         return dict(row)
     if hasattr(row, "keys"):
         return {key: row[key] for key in row.keys()}
-    return dict(row) if isinstance(row, dict) else None
+    return None
 
 
 def rows_to_dicts(result: Any) -> list[dict]:

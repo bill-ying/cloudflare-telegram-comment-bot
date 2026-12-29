@@ -8,9 +8,12 @@ by the bus: they never roll back or lose the stored comment.
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any, Awaitable, Callable
 
 from ..telegram.api import TelegramClient
+
+logger = logging.getLogger(__name__)
 
 
 class CommentCreated:
@@ -46,17 +49,20 @@ class CommentEventBus:
             try:
                 await self._subscriber(event)
             except Exception:
-                # Notification failures must not lose the comment.
-                pass
+                logger.exception("Comment notification subscriber failed")
 
         if ctx is not None and hasattr(ctx, "waitUntil"):
-            ctx.waitUntil(_notify())
-        else:
+            notification = _notify()
             try:
-                loop = asyncio.get_running_loop()
-                loop.create_task(_notify())
-            except RuntimeError:
-                pass
+                ctx.waitUntil(notification)
+                return
+            except Exception:
+                notification.close()
+                logger.exception("Could not schedule comment notification with waitUntil")
+        try:
+            asyncio.get_running_loop().create_task(_notify())
+        except RuntimeError:
+            logger.error("Could not schedule comment notification: no running event loop")
 
 
 class AdminCommentNotifier:

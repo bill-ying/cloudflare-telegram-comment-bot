@@ -6,9 +6,12 @@ rules live here; raw SQL lives in the repository.
 
 from __future__ import annotations
 
-from typing import Any
-
-from ..identity import PseudonymOnly, UsernameOrPseudonym
+from ..identity import (
+    AdminName,
+    IdentityStrategy,
+    PseudonymOnly,
+    UsernameOrPseudonym,
+)
 from .factory import EntityFactory
 from .repository import CommentRepository
 
@@ -21,7 +24,7 @@ class CommentService:
     def __init__(
         self,
         repo: CommentRepository,
-        identity_strategy: Any | None = None,
+        identity_strategy: IdentityStrategy | None = None,
     ) -> None:
         self._repo = repo
         self._identity = identity_strategy or UsernameOrPseudonym()
@@ -49,10 +52,8 @@ class CommentService:
         idempotency_key: str | None = None,
     ) -> tuple[dict, bool]:
         """Create a comment.  Returns (comment, created)."""
-        scoped_key = (
-            f"{post_id}:{author_id}:{idempotency_key}"
-            if idempotency_key
-            else EntityFactory.scoped_idempotency_key(post_id, author_id)
+        scoped_key = EntityFactory.scoped_idempotency_key(
+            post_id, author_id, idempotency_key
         )
         existing = await self._repo.find_comment_by_idempotency_key(scoped_key)
         if existing:
@@ -109,20 +110,18 @@ class CommentService:
     ) -> str:
         """Determine the public display name using the identity strategy."""
         if is_admin:
-            if admin_display_name is not None:
-                return admin_display_name
-            if config is not None:
-                return config.admin_display_name
-            return "Channel Admin"
+            configured_name = admin_display_name or getattr(
+                config, "admin_display_name", "Channel Admin"
+            )
+            return AdminName().format(
+                user, is_admin=True, admin_display_name=configured_name
+            )
         mode = (
             getattr(config, "public_identity_mode", None)
             if config is not None
             else None
         ) or "username_or_pseudonym"
-        if mode == "pseudonym_only":
-            strategy = PseudonymOnly()
-        else:
-            strategy = UsernameOrPseudonym()
+        strategy = PseudonymOnly() if mode == "pseudonym_only" else self._identity
         return strategy.format(user)
 
 

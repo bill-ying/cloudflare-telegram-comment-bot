@@ -1,7 +1,7 @@
 """D1-compatible test double backed by real sqlite3.
 
-Applies the project's actual migration SQL (``migrations/0001_init.sql``) to an
-in-memory SQLite database, then exposes the minimal D1 API surface the
+Applies every project migration in order to an in-memory SQLite database,
+then exposes the minimal D1 API surface the
 application uses:
 
 - ``.prepare(sql)`` → statement

@@ -73,10 +73,9 @@ class TestValidateInitData(unittest.TestCase):
             self.VALID_TOKEN, {"id": 123456789, "username": "alice"}
         )
         params = validate_init_data(raw, self.VALID_TOKEN, 300)
-        self.assertEqual(
-            params["auth_date"],
-            str(int(time.time()) // 1 * 0 + int(params["auth_date"])),
-        )
+        age = int(time.time()) - int(params["auth_date"])
+        self.assertGreaterEqual(age, 0)
+        self.assertLessEqual(age, 300)
         user = extract_user(params)
         self.assertEqual(user["id"], 123456789)
         self.assertEqual(user["username"], "alice")
